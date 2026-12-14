@@ -1,0 +1,45 @@
+workflows: tendiesstudio-ios: name: Tendies Studio IPA max_build_duration: 60 instance_type: mac_mini_m2
+
+environment:
+  xcode: latest
+
+scripts:
+  - name: Resolve Swift packages
+    script: |
+      xcodebuild -resolvePackageDependencies \
+        -project "$CM_BUILD_DIR/TendiesStudio.xcodeproj" \
+        -scheme TendiesStudio
+
+  - name: Build iOS application
+    script: |
+      set -e
+
+      xcodebuild \
+        -project "$CM_BUILD_DIR/TendiesStudio.xcodeproj" \
+        -scheme TendiesStudio \
+        -configuration Release \
+        -sdk iphoneos \
+        -destination 'generic/platform=iOS' \
+        -derivedDataPath "$CM_BUILD_DIR/build" \
+        CODE_SIGNING_ALLOWED=NO \
+        CODE_SIGNING_REQUIRED=NO \
+        CODE_SIGN_IDENTITY="" \
+        build
+
+  - name: Package unsigned IPA
+    script: |
+      set -e
+
+      APP_PATH="$CM_BUILD_DIR/build/Build/Products/Release-iphoneos/TendiesStudio.app"
+
+      test -d "$APP_PATH"
+
+      mkdir -p "$CM_BUILD_DIR/ipa/Payload"
+      cp -R "$APP_PATH" "$CM_BUILD_DIR/ipa/Payload/"
+
+      cd "$CM_BUILD_DIR/ipa"
+      zip -qry "$CM_BUILD_DIR/TendiesStudio-unsigned.ipa" Payload
+
+artifacts:
+  - TendiesStudio-unsigned.ipa
+  - /tmp/xcodebuild_logs/*.log
