@@ -13,7 +13,6 @@ scripts:
   - name: Build iOS application
     script: |
       set -e
-
       xcodebuild \
         -project "$CM_BUILD_DIR/TendiesStudio.xcodeproj" \
         -scheme TendiesStudio \
@@ -29,17 +28,12 @@ scripts:
   - name: Package unsigned IPA
     script: |
       set -e
-
       APP_PATH="$CM_BUILD_DIR/build/Build/Products/Release-iphoneos/TendiesStudio.app"
-
       test -d "$APP_PATH"
-
       mkdir -p "$CM_BUILD_DIR/ipa/Payload"
       cp -R "$APP_PATH" "$CM_BUILD_DIR/ipa/Payload/"
-
       cd "$CM_BUILD_DIR/ipa"
       zip -qry "$CM_BUILD_DIR/TendiesStudio-unsigned.ipa" Payload
 
 artifacts:
-  - TendiesStudio-unsigned.ipa
-  - /tmp/xcodebuild_logs/*.log
+  - /Users/builder/clone/TendiesStudio-unsigned.ipa
