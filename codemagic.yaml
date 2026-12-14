@@ -6,6 +6,7 @@ environment:
 scripts:
   - name: Resolve Swift packages
     script: |
+      set -e
       xcodebuild -resolvePackageDependencies \
         -project "$CM_BUILD_DIR/TendiesStudio.xcodeproj" \
         -scheme TendiesStudio
@@ -19,7 +20,7 @@ scripts:
         -configuration Release \
         -sdk iphoneos \
         -destination 'generic/platform=iOS' \
-        -derivedDataPath "$CM_BUILD_DIR/build" \
+        -derivedDataPath build \
         CODE_SIGNING_ALLOWED=NO \
         CODE_SIGNING_REQUIRED=NO \
         CODE_SIGN_IDENTITY="" \
@@ -28,12 +29,11 @@ scripts:
   - name: Package unsigned IPA
     script: |
       set -e
-      APP_PATH="$CM_BUILD_DIR/build/Build/Products/Release-iphoneos/TendiesStudio.app"
-      test -d "$APP_PATH"
-      mkdir -p "$CM_BUILD_DIR/ipa/Payload"
-      cp -R "$APP_PATH" "$CM_BUILD_DIR/ipa/Payload/"
-      cd "$CM_BUILD_DIR/ipa"
-      zip -qry "$CM_BUILD_DIR/TendiesStudio-unsigned.ipa" Payload
+      APP_PATH="build/Build/Products/Release-iphoneos/TendiesStudio.app"
+      mkdir -p Payload
+      cp -R "$APP_PATH" Payload/TendiesStudio.app
+      zip -r TendiesStudio-unsigned.ipa Payload
 
 artifacts:
-  - /Users/builder/clone/TendiesStudio-unsigned.ipa
+  - TendiesStudio-unsigned.ipa
+  - build/**/*.log
