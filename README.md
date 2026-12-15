@@ -1,18 +1,89 @@
-# Tendies Studio
+# Tendies Maker
 
-SwiftUI iOS app for inspecting an existing `.tendies` package, previewing a wallpaper in a simulated iPhone lock-screen/AOD frame, adjusting a selected photo layer, and exporting the edited archive.
+Редактор обоев для iOS в духе PostBoard: слои (фигура, градиент, текст, частицы,
+кисть, фото, видео), три состояния предпросмотра (Блок/Разблок/AOD), своё "жидкое
+стекло" на UI, экспорт в `.tendies` (готовые обои) и `.tendmake` (редактируемый
+проект целиком).
 
-## Features in this build
-- Liquid-glass inspired dark interface.
-- Import a photo from Photos.
-- Live preview with rotation, scale, X/Y position, brightness, contrast and blur controls.
-- Simulated lock-screen clock and dimmed Always-On Display preview.
-- Open an existing `.tendies` ZIP package, select one of its PNG assets, apply the edited photo to that layer, and export the archive.
+## Сборка через GitHub Actions — с Windows 10, без Mac
 
-## Important limitations
-- The AOD screen is an in-app visual simulation. An ordinary third-party app cannot force the iPhone's real system Always-On Display on or control the system lock screen.
-- This build edits PNG assets inside an existing `.tendies` package. It does not create new PosterKit/CAML animation graphs from scratch, generate depth segmentation, or guarantee that arbitrary edits are accepted by PostBoard. Test exported packages in PostBoard.
-- The app requires iOS 17 or later and Xcode to build. ZIPFoundation is resolved from Swift Package Manager.
+Сам процесс сборки iOS-приложения требует Xcode, которого на Windows нет и быть не
+может — поэтому компиляция идёт не на твоём ПК, а в облаке, на `macos-15` раннере
+GitHub (это подтверждено: `macos-15` — официальный, поддерживаемый на сейчас ярлык
+раннера, не бета и не deprecated). С Windows 10 нужно только:
 
-## Build
-Open `TendiesStudio.xcodeproj` in Xcode, resolve package dependencies, select an iPhone destination, then build. The GitHub Actions workflow builds an unsigned IPA artifact; it must be signed through a legitimate Apple provisioning/sideloading workflow before installation.
+1. Поставь **Git for Windows**: https://git-scm.com/download/win
+2. Создай пустой репозиторий на github.com (кнопка "New repository").
+3. В папке с проектом (куда распакован этот zip) открой PowerShell или CMD и выполни:
+   ```
+   git init
+   git add .
+   git commit -m "Tendies Maker"
+   git branch -M main
+   git remote add origin https://github.com/ТВОЙ_ЛОГИН/ИМЯ_РЕПО.git
+   git push -u origin main
+   ```
+4. Зайди на страницу репозитория на github.com → вкладка **Actions** — сборка
+   запустится сама (есть и `workflow_dispatch`, так что можно нажать "Run workflow"
+   вручную, если push не стартовал сборку).
+5. Когда job позеленеет, открой его → в самом низу страницы раздел **Artifacts** →
+   скачай `TendiesMaker-unsigned-ipa` прямо в Windows.
+
+Больше ничего собирать на Windows не нужно — весь `xcodebuild` исполняется на
+стороне GitHub.
+
+## Сборка локально (если когда-нибудь появится Mac)
+
+```
+brew install xcodegen
+xcodegen generate
+open TendiesMaker.xcodeproj
+```
+
+## Что делает workflow (`.github/workflows/build.yml`)
+
+1. `runs-on: macos-15` — именно эта версия, как ты просил.
+2. Печатает список установленных Xcode и `xcodebuild -version` — если что-то не
+   так с версией Xcode на раннере, это будет видно в логе первым делом.
+3. Ставит XcodeGen, генерирует `.xcodeproj` из `project.yml`.
+4. Собирает проект для симулятора — это проверка, что код вообще компилируется.
+5. Собирает несигнированный `.app` для `iphoneos` (`CODE_SIGNING_ALLOWED=NO`).
+6. Пакует в `TendiesMaker-unsigned.ipa` и кладёт в Artifacts.
+
+Этот `.ipa` **не подписан** — Apple не даст установить его на устройство напрямую.
+Нужно подписать через Sideloadly, AltStore/AltServer или аналогичный инструмент
+твоим Apple ID, и уже так ставить на телефон.
+
+## Формат слоёв и состояний
+
+- **Фигура** — прямоугольник/скруглённый/круг/треугольник, цвет, прозрачность.
+- **Градиент** — два цвета, угол, прозрачность.
+- **Текст** — любая строка, размер, жирность, выравнивание, цвет.
+- **Частицы** — снег/дождь/звёзды/конфетти, лёгкая SwiftUI-анимация (не игровой
+  частичный движок — для обоев достаточно).
+- **Кисть** — рисование пальцем прямо в свойствах слоя, хранится как линии (не
+  растровая картинка), поэтому остаётся редактируемым.
+- **Фото** — выбор из галереи + яркость/контраст/насыщенность/поворот/размытие.
+- **Видео** — честно: это только превью-кадр и имя файла. Живое видео как живые
+  обои (парящий, двигающийся фон) обычный iOS без джейлбрейка не поддерживает —
+  такой слой при экспорте превращается в статичный кадр с иконкой play.
+
+Вкладки **Блок / Разблок / AOD** над канвасом переключают, в каком состоянии
+экрана ты сейчас видишь слои — это не отдельные проекты, а разные "режимы" одного
+и того же набора слоёв (как и просилось: виртуальный iPhone с переключаемым AOD).
+
+## Статус (честно, что проверено, а что нет)
+
+- **Собрано**: нет, ни разу — в этой среде нет macOS/Xcode, поэтому код чистый, но
+  не скомпилированный локально. Первая реальная проверка — это сам запуск workflow.
+- **Формат `.tendies`**: нет официальной спецификации и нет образца реального файла
+  для сверки — структура (zip: `Lock.png`/`Unlock.png`/`AOD.png` + `Info.plist`)
+  собрана по общедоступному описанию, не гарантирую совместимость 1:1 с настоящим
+  Tendies/PostBoard. Пришлёшь рабочий образец — сверю и поправлю.
+- **`.tendmake`**: свой формат (просто zip с `project.json` + файлами слоёв),
+  задуман для переноса проекта между устройствами/бэкапа внутри этого же
+  приложения — с другими инструментами не связан и не обязан с ними совпадать.
+- **AOD-предпросмотр**: имитация (затемнение + снижение насыщенности), не копия
+  рендера конкретной модели экрана.
+- **Целевое разрешение экспорта**: 1179×2556 (iPhone 14/15 Pro), меняется в
+  `EditorView.swift` (`canvasSize`).

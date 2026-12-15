@@ -1,0 +1,36 @@
+name: TendiesMaker
+options:
+  bundleIdPrefix: com.tendiesmaker
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+configs:
+  Debug: debug
+  Release: release
+targets:
+  TendiesMaker:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: TendiesMaker
+    info:
+      path: TendiesMaker/Info.plist
+      properties:
+        CFBundleDisplayName: Tendies Maker
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSPhotoLibraryUsageDescription: "Нужен доступ к фото, чтобы выбрать картинку для обоев."
+        NSPhotoLibraryAddUsageDescription: "Нужен доступ, чтобы сохранить готовые обои Tendies в галерею."
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tendiesmaker.app
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGNING_ALLOWED: "NO"
+        DEVELOPMENT_TEAM: ""
