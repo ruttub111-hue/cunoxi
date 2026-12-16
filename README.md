@@ -9,17 +9,7 @@
 Исходный проект iOS 17+ для сборки на macOS через Codemagic.
 Редактировать и загружать исходники в GitHub можно с Windows.
 
-## Сборка в Codemagic
-
-1. Распакуйте архив. Содержимое папки TendiesMaker загрузите в корень своего репозитория GitHub.
-2. Файл codemagic.yaml должен лежать в корне репозитория, рядом с project.yml.
-3. В Codemagic выберите обновлённый commit и workflow tendies-maker-unsigned.
-4. После успешной сборки скачайте TendiesMaker-unsigned.ipa из Artifacts.
-
-IPA не подписан. Для установки используйте свой обычный способ подписи.
-Конфигурация GitHub Actions также сохранена.
-
-## Что добавлено в исходники
+## Что добавлено
 
 - Нормализация ориентации фото, включая зеркальные EXIF-варианты; PNG сохраняет прозрачность.
 - Вкладки Настройки, Обои, Коллекции; тёмные карточки и акцентный цвет.
@@ -54,20 +44,6 @@ IPA не подписан. Для установки используйте св
 Ошибок синтаксического разбора нет. Это не компиляция Swift и не проверка типов.
 В среде Windows отсутствуют swift, swiftc, xcodebuild и xcodegen: приложение не собрано и на iPhone не запускалось.
 
-На macOS / Codemagic:
-
-```sh
-brew install xcodegen
-xcodegen generate
-xcodebuild -project TendiesMaker.xcodeproj -scheme TendiesMaker -destination 'generic/platform=iOS Simulator' -configuration Debug build
-bash scripts/test-ios.sh
-```
-
-В workflow добавлены 12 XCTest-проверок: все восемь ориентаций фото относительно Core Image,
-прозрачность PNG, границы и отскоки/прыжки питомца, наличие рисунка призрака,
-декодирование старых фото, повреждённые ZIP и раздельная видимость состояний.
-Эти XCTest-проверки здесь НЕ запускались; их выполнит Codemagic.
-Следующий проверяемый шаг: запустить workflow и проверить результат xcodebuild и XCTest.
 Скорость интерфейса и поведение сенсоров требуют проверки на реальном iPhone.
 
 Внешние пакеты для приложения не добавлялись: используются системные Apple frameworks и XcodeGen.
