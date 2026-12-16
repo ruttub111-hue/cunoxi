@@ -23,6 +23,7 @@ targets:
           - UIInterfaceOrientationPortrait
         NSPhotoLibraryUsageDescription: "Нужен доступ к фото, чтобы выбрать картинку для обоев."
         NSPhotoLibraryAddUsageDescription: "Нужен доступ, чтобы сохранить готовые обои Tendies в галерею."
+        NSMotionUsageDescription: "Наклон и встряхивание телефона двигают питомца."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tendiesmaker.app
@@ -34,3 +35,25 @@ targets:
         CODE_SIGNING_REQUIRED: "NO"
         CODE_SIGNING_ALLOWED: "NO"
         DEVELOPMENT_TEAM: ""
+  TendiesMakerTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: TendiesMakerTests
+    dependencies:
+      - target: TendiesMaker
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tendiesmaker.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        CODE_SIGNING_ALLOWED: "NO"
+schemes:
+  TendiesMaker:
+    build:
+      targets:
+        TendiesMaker: all
+    test:
+      targets:
+        - TendiesMakerTests

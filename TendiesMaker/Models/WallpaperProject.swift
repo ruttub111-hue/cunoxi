@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 struct WallpaperProject: Identifiable, Codable, Equatable, Hashable {
     var id: UUID = UUID()
@@ -8,6 +9,15 @@ struct WallpaperProject: Identifiable, Codable, Equatable, Hashable {
     var enableAOD: Bool = false
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
+
+    var previewLayers: [WallpaperLayer] {
+        guard !showOnLockScreen else { return layers }
+        return layers.map { layer in
+            var copy = layer
+            copy.showOnLocked = false
+            return copy
+        }
+    }
 
     /// Папка проекта на диске (там же лежат файлы фото/видео слоёв), создаётся лениво.
     var folderURL: URL {
@@ -21,6 +31,11 @@ struct WallpaperProject: Identifiable, Codable, Equatable, Hashable {
 /// Хранит и персистит список проектов пользователя (аналог экрана "Обои" со скринов).
 final class ProjectsStore: ObservableObject {
     @Published var projects: [WallpaperProject] = []
+    @Published var deletedProjects: [WallpaperProject] = []
+    @Published var storageError: String?
+    private let saveQueue = DispatchQueue(label: "TendiesMaker.project-save", qos: .utility)
+    private var pendingSave: DispatchWorkItem?
+    private var trashURL: URL { indexURL.deletingLastPathComponent().appendingPathComponent("deleted_projects.json") }
 
     private var indexURL: URL {
         FileManager.default
@@ -30,6 +45,10 @@ final class ProjectsStore: ObservableObject {
 
     init() {
         load()
+        if let data = try? Data(contentsOf: trashURL),
+           let decoded = try? JSONDecoder().decode([WallpaperProject].self, from: data) {
+            deletedProjects = decoded
+        }
     }
 
     func load() {
@@ -41,8 +60,37 @@ final class ProjectsStore: ObservableObject {
     }
 
     func save() {
-        guard let data = try? JSONEncoder().encode(projects) else { return }
-        try? data.write(to: indexURL, options: .atomic)
+        scheduleSave(delay: 0)
+    }
+
+    private func scheduleSave(delay: TimeInterval) {
+        pendingSave?.cancel()
+        let current = projects
+        let deleted = deletedProjects
+        let index = indexURL
+        let trash = trashURL
+        let work = DispatchWorkItem { [weak self] in
+            do {
+                try JSONEncoder().encode(current).write(to: index, options: .atomic)
+                try JSONEncoder().encode(deleted).write(to: trash, options: .atomic)
+            } catch {
+                DispatchQueue.main.async { self?.storageError = error.localizedDescription }
+            }
+        }
+        pendingSave = work
+        saveQueue.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    func flush() {
+        pendingSave?.cancel()
+        let current = projects, deleted = deletedProjects
+        let index = indexURL, trash = trashURL
+        do {
+            try saveQueue.sync {
+                try JSONEncoder().encode(current).write(to: index, options: .atomic)
+                try JSONEncoder().encode(deleted).write(to: trash, options: .atomic)
+            }
+        } catch { storageError = error.localizedDescription }
     }
 
     func createProject() -> WallpaperProject {
@@ -60,12 +108,28 @@ final class ProjectsStore: ObservableObject {
         updated.updatedAt = Date()
         projects[index] = updated
         projects.sort { $0.updatedAt > $1.updatedAt }
-        save()
+        scheduleSave(delay: 0.25)
     }
 
     func delete(_ project: WallpaperProject) {
         projects.removeAll { $0.id == project.id }
-        try? FileManager.default.removeItem(at: project.folderURL)
+        deletedProjects.insert(project, at: 0)
         save()
+    }
+
+    func restore(_ project: WallpaperProject) {
+        deletedProjects.removeAll { $0.id == project.id }
+        projects.insert(project, at: 0)
+        save()
+    }
+
+    func permanentlyDelete(_ project: WallpaperProject) {
+        do {
+            if FileManager.default.fileExists(atPath: project.folderURL.path) {
+                try FileManager.default.removeItem(at: project.folderURL)
+            }
+            deletedProjects.removeAll { $0.id == project.id }
+            save()
+        } catch { storageError = error.localizedDescription }
     }
 }

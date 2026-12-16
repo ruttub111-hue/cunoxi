@@ -30,6 +30,19 @@ struct EditorView: View {
     @State private var exportError: String?
     @State private var pendingPhotoTargetLayerID: UUID?
     @State private var isRemovingBackground = false
+    @State private var isLoadingPhoto = false
+    @State private var photoRequestID: UUID?
+    @State private var pickPhotoAfterMenu = false
+    @State private var pickVideoAfterMenu = false
+    @State private var showingVideoPicker = false
+    @State private var isPlaying = true
+    @State private var history: [WallpaperProject] = []
+    @State private var future: [WallpaperProject] = []
+    @State private var navigatingHistory = false
+    @State private var lastHistoryTime: TimeInterval = 0
+    @State private var savedWallpaper: SavedWallpaper?
+    @State private var isCapturing = false
+    @EnvironmentObject private var collection: WallpaperCollectionStore
 
     private let canvasSize = CGSize(width: 1179, height: 2556) // iPhone 14/15 Pro
 
@@ -47,27 +60,43 @@ struct EditorView: View {
     var body: some View {
         ZStack {
             BackgroundGradient()
+            GeometryReader { geo in
             VStack(spacing: 0) {
                 topBar
                 canvasPreview
+                    .frame(height: max(170, geo.size.height * 0.43))
                     .padding(.top, 8)
                 stateSwitcher
                 Spacer(minLength: 8)
                 bottomPanel
             }
+            }
         }
         .navigationBarBackButtonHidden(true)
-        .sheet(isPresented: $showingAddMenu) {
+        .toolbar(.hidden, for: .navigationBar, .tabBar)
+        .sheet(isPresented: $showingAddMenu, onDismiss: {
+            if pickPhotoAfterMenu { pickPhotoAfterMenu = false; showingPhotoPicker = true }
+            if pickVideoAfterMenu { pickVideoAfterMenu = false; showingVideoPicker = true }
+        }) {
             AddLayerMenu { kind in
                 addLayer(kind: kind)
             }
-            .presentationDetents([.medium])
+            .presentationDetents([.large])
         }
         .sheet(isPresented: $showingPhotoPicker) {
-            PhotoPicker { image in
+            PhotoPicker(onLoading: { isLoadingPhoto = true }, onFailure: { isLoadingPhoto = false; exportError = $0 }) { image in
                 assignPhoto(image, to: pendingPhotoTargetLayerID)
             }
         }
+        .sheet(isPresented: $showingVideoPicker) {
+            VideoPicker { result in
+                switch result {
+                case .success(let url): assignVideo(url, to: pendingPhotoTargetLayerID)
+                case .failure(let error): exportError = error.localizedDescription
+                }
+            }
+        }
+        .sheet(item: $savedWallpaper) { WallpaperApplySheet(wallpaper: $0) }
         .sheet(isPresented: $showingShareSheet) {
             if let exportedURL {
                 ActivityView(items: [exportedURL])
@@ -75,21 +104,34 @@ struct EditorView: View {
         }
         .fullScreenCover(isPresented: $showingLivePreview) {
             LivePreviewView(
-                layers: project.layers,
+                layers: project.previewLayers,
                 imagesProvider: { ImageStore.load(fileName: $0, in: project) },
-                supportsAOD: project.enableAOD
+                supportsAOD: project.enableAOD,
+                mediaDirectory: project.folderURL
             ) {
                 showingLivePreview = false
             }
         }
-        .alert("Не получилось экспортировать", isPresented: .constant(exportError != nil)) {
+        .alert("Не удалось выполнить действие", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
             Button("Ок") { exportError = nil }
         } message: {
             Text(exportError ?? "")
         }
-        .onChange(of: project) { _ in
+        .onChange(of: project) { old, _ in
+            if navigatingHistory {
+                navigatingHistory = false
+            } else {
+                let now = Date.timeIntervalSinceReferenceDate
+                if now - lastHistoryTime > 0.4 {
+                    history.append(old)
+                    if history.count > 50 { history.removeFirst() }
+                    lastHistoryTime = now
+                }
+                future = []
+            }
             store.update(project)
         }
+        .onDisappear { store.update(project); store.flush() }
     }
 
     // MARK: - Верхняя панель
@@ -97,16 +139,21 @@ struct EditorView: View {
     private var topBar: some View {
         HStack {
             GlassIconButton(systemName: "chevron.left") { dismiss() }
+            GlassIconButton(systemName: "plus") { showingAddMenu = true }
             Spacer()
-            TextField("Название", text: $project.name)
-                .font(.headline)
-                .foregroundStyle(.white)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 180)
-            Spacer()
+            GlassIconButton(systemName: "arrow.uturn.backward") { undo() }.disabled(history.isEmpty)
+            GlassIconButton(systemName: "arrow.uturn.forward") { redo() }.disabled(future.isEmpty)
             GlassIconButton(systemName: "eye.fill") {
                 showingLivePreview = true
             }
+            Menu {
+                Button("Применить обои", systemImage: "photo.badge.checkmark") { captureWallpaper() }
+                    .disabled(project.layers.isEmpty)
+                Button("Экспортировать .tendies", systemImage: "square.and.arrow.up") { export() }
+                Button("Сохранить проект", systemImage: "doc") { exportProjectFile() }
+            } label: {
+                Image(systemName: "ellipsis.circle").font(.title2).frame(width: 40, height: 44)
+            }.disabled(isCapturing)
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)
@@ -121,13 +168,23 @@ struct EditorView: View {
                 RoundedRectangle(cornerRadius: 46, style: .continuous)
                     .fill(Color.black)
                 LayerStackView(
-                    layers: project.layers,
+                    layers: project.previewLayers,
                     state: previewState,
                     imagesProvider: { ImageStore.load(fileName: $0, in: project) },
                     showClock: true,
-                    timeText: currentTimeString
+                    timeText: currentTimeString,
+                    isPlaying: isPlaying,
+                    mediaDirectory: project.folderURL
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 46, style: .continuous))
+                if let layer = selectedLayer, layer.isVisible(in: previewState),
+                   previewState != .locked || project.showOnLockScreen {
+                    LayerSelectionOverlay(layer: binding(for: layer.id),
+                        canvasSize: CGSize(width: canvasSize.width * scale, height: canvasSize.height * scale))
+                }
+                if isLoadingPhoto || isRemovingBackground || isCapturing {
+                    ProgressView().padding(16).background(.ultraThinMaterial, in: Capsule())
+                }
             }
             .frame(width: canvasSize.width * scale, height: canvasSize.height * scale)
             .overlay(
@@ -141,7 +198,6 @@ struct EditorView: View {
             .shadow(color: .black.opacity(0.5), radius: 30, y: 15)
             .position(x: geo.size.width / 2, y: geo.size.height / 2)
         }
-        .frame(height: 420)
         .padding(.horizontal, 30)
     }
 
@@ -169,6 +225,7 @@ struct EditorView: View {
                         )
                 }
             }
+            GlassIconButton(systemName: isPlaying ? "pause.fill" : "play.fill", isActive: isPlaying) { isPlaying.toggle() }
         }
         .padding(.horizontal, 20)
         .padding(.top, 14)
@@ -208,7 +265,7 @@ struct EditorView: View {
                 case .project: projectTab
                 }
             }
-            .frame(maxHeight: 280)
+            .frame(maxHeight: .infinity, alignment: .top)
         }
         .padding(.top, 10)
         .padding(.bottom, 24)
@@ -247,16 +304,15 @@ struct EditorView: View {
     }
 
     private func layerRow(_ layer: WallpaperLayer) -> some View {
-        Button {
-            selectedLayerID = layer.id
-            bottomTab = .properties
-        } label: {
             HStack {
                 Image(systemName: layer.kind.systemIcon)
                     .foregroundStyle(.white)
                     .frame(width: 28)
                 Text(layer.name)
                     .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { selectedLayerID = layer.id; bottomTab = .properties }
                 Spacer()
                 Button {
                     toggleVisibility(layer)
@@ -276,8 +332,12 @@ struct EditorView: View {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(selectedLayerID == layer.id ? Color.white.opacity(0.18) : Color.white.opacity(0.06))
             )
-        }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button("Дублировать", systemImage: "plus.square.on.square") { duplicateLayer(layer) }
+            Button("Выше", systemImage: "arrow.up") { moveLayer(layer, by: 1) }
+            Button("Ниже", systemImage: "arrow.down") { moveLayer(layer, by: -1) }
+        }
     }
 
     private var propertiesTab: some View {
@@ -286,6 +346,10 @@ struct EditorView: View {
                 LayerPropertiesPanel(
                     layer: binding(for: layer.id),
                     isRemovingBackground: isRemovingBackground,
+                    onPickVideo: {
+                        pendingPhotoTargetLayerID = layer.id
+                        showingVideoPicker = true
+                    },
                     onPickPhoto: {
                         pendingPhotoTargetLayerID = layer.id
                         showingPhotoPicker = true
@@ -321,6 +385,11 @@ struct EditorView: View {
     private var projectTab: some View {
         ScrollView {
             VStack(spacing: 12) {
+                TextField("Название проекта", text: $project.name).textFieldStyle(.roundedBorder)
+                Button { captureWallpaper() } label: {
+                    Label(isCapturing ? "Подготавливаю…" : "Применить обои / В коллекцию", systemImage: "photo.badge.checkmark")
+                        .frame(maxWidth: .infinity).padding(.vertical, 10)
+                }.buttonStyle(.borderedProminent).disabled(project.layers.isEmpty || isCapturing)
                 Button {
                     export()
                 } label: {
@@ -342,7 +411,7 @@ struct EditorView: View {
                 .buttonStyle(.bordered)
                 .tint(.white.opacity(0.6))
 
-                Text(".tendies — готовые обои для PostBoard. .tendmake — редактируемая копия проекта для переноса или бэкапа.")
+                Text("«Применить обои» сохраняет изображения в коллекцию и позволяет добавить их в Фото. .tendmake — редактируемая копия проекта. Экспорт .tendies использует экспериментальный формат: совместимость с PosterBoard не подтверждена.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -354,10 +423,11 @@ struct EditorView: View {
     // MARK: - Действия
 
     private func binding(for id: UUID) -> Binding<WallpaperLayer> {
-        guard let index = project.layers.firstIndex(where: { $0.id == id }) else {
-            return .constant(WallpaperLayer.makeDefault(kind: .shape))
-        }
-        return $project.layers[index]
+        Binding(get: { project.layers.first { $0.id == id } ?? WallpaperLayer.makeDefault(kind: .shape) },
+                set: { updated in
+                    guard let index = project.layers.firstIndex(where: { $0.id == id }) else { return }
+                    project.layers[index] = updated
+                })
     }
 
     private func addLayer(kind: LayerKind) {
@@ -368,7 +438,10 @@ struct EditorView: View {
         bottomTab = .properties
         if kind == .photo {
             pendingPhotoTargetLayerID = layer.id
-            showingPhotoPicker = true
+            pickPhotoAfterMenu = true
+        } else if kind == .video {
+            pendingPhotoTargetLayerID = layer.id
+            pickVideoAfterMenu = true
         }
     }
 
@@ -383,9 +456,22 @@ struct EditorView: View {
     }
 
     private func assignPhoto(_ image: UIImage, to layerID: UUID?) {
-        guard let layerID, let index = project.layers.firstIndex(where: { $0.id == layerID }) else { return }
-        guard let fileName = ImageStore.save(image, in: project) else { return }
-        project.layers[index].photo?.fileName = fileName
+        guard let layerID else { return }
+        let snapshot = project
+        let request = UUID()
+        photoRequestID = request
+        isLoadingPhoto = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let fileName = ImageStore.save(image, in: snapshot)
+            DispatchQueue.main.async {
+                guard photoRequestID == request else { return }
+                isLoadingPhoto = false
+                guard let index = project.layers.firstIndex(where: { $0.id == layerID }) else { return }
+                guard let fileName else { exportError = "Не удалось сохранить фото."; return }
+                project.layers[index].photo?.fileName = fileName
+                project.layers[index].photo?.backgroundRemoved = false
+            }
+        }
     }
 
     private func removeBackground(for layerID: UUID) {
@@ -394,11 +480,15 @@ struct EditorView: View {
               let image = ImageStore.load(fileName: fileName, in: project) else { return }
 
         isRemovingBackground = true
+        let snapshot = project
         DispatchQueue.global(qos: .userInitiated).async {
             let processed = BackgroundRemover.removeBackground(from: image)
+            let newFileName = processed.flatMap { ImageStore.save($0, in: snapshot) }
             DispatchQueue.main.async {
                 isRemovingBackground = false
-                guard let processed, let newFileName = ImageStore.save(processed, in: project) else { return }
+                guard let index = project.layers.firstIndex(where: { $0.id == layerID }),
+                      project.layers[index].photo?.fileName == fileName else { return }
+                guard let newFileName else { exportError = "Не удалось выделить человека на фото."; return }
                 project.layers[index].photo?.fileName = newFileName
                 project.layers[index].photo?.backgroundRemoved = true
             }
@@ -422,12 +512,57 @@ struct EditorView: View {
         exportedURL = result.fileURL
         showingShareSheet = true
     }
+
+    private func captureWallpaper() {
+        guard !isCapturing else { return }
+        isCapturing = true
+        let snapshot = project
+        Task { @MainActor in
+            do { savedWallpaper = try await collection.capture(snapshot) }
+            catch { exportError = error.localizedDescription }
+            isCapturing = false
+        }
+    }
+
+    private func undo() {
+        guard let previous = history.popLast() else { return }
+        future.append(project); navigatingHistory = true; project = previous
+    }
+    private func redo() {
+        guard let next = future.popLast() else { return }
+        history.append(project); navigatingHistory = true; project = next
+    }
+    private func duplicateLayer(_ layer: WallpaperLayer) {
+        var copy = layer
+        copy.id = UUID(); copy.name += " (копия)"
+        project.layers.append(copy); selectedLayerID = copy.id
+    }
+    private func moveLayer(_ layer: WallpaperLayer, by delta: Int) {
+        guard let index = project.layers.firstIndex(where: { $0.id == layer.id }),
+              project.layers.indices.contains(index + delta) else { return }
+        project.layers.swapAt(index, index + delta)
+    }
+
+    private func assignVideo(_ url: URL, to layerID: UUID?) {
+        guard let layerID else { return }
+        isLoadingPhoto = true
+        let snapshot = project
+        Task {
+            do {
+                let saved = try await ProjectVideo.importVideo(url, project: snapshot)
+                if let index = project.layers.firstIndex(where: { $0.id == layerID }) { project.layers[index].video = saved }
+            } catch { exportError = error.localizedDescription }
+            try? FileManager.default.removeItem(at: url)
+            isLoadingPhoto = false
+        }
+    }
 }
 
 private struct BackgroundGradient: View {
+    @EnvironmentObject private var settings: AppSettings
     var body: some View {
         LinearGradient(
-            colors: [Color(red: 0.07, green: 0.05, blue: 0.14), Color(red: 0.02, green: 0.02, blue: 0.05)],
+            colors: [settings.accent.opacity(0.08), .black],
             startPoint: .top, endPoint: .bottom
         )
         .ignoresSafeArea()

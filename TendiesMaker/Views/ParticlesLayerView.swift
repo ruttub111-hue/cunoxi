@@ -6,9 +6,10 @@ import SwiftUI
 struct ParticlesLayerView: View {
     let data: ParticlesLayerData
     let canvasSize: CGSize
+    var isPlaying: Bool = true
 
     private var particleCount: Int {
-        Int(20 + data.density * 120)
+        Int(20 + min(1, max(0, data.density.isFinite ? data.density : 0)) * 120)
     }
 
     private var seeds: [Particle] {
@@ -25,9 +26,9 @@ struct ParticlesLayerView: View {
     }
 
     var body: some View {
-        TimelineView(.animation) { timeline in
+        TimelineView(.animation(paused: !isPlaying)) { timeline in
             Canvas { context, size in
-                let t = timeline.date.timeIntervalSinceReferenceDate
+                let t = isPlaying ? timeline.date.timeIntervalSinceReferenceDate : 0
                 let speed = 0.05 + data.speed * 0.4
 
                 for particle in seeds {

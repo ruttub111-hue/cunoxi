@@ -38,6 +38,9 @@ workflows:
             -derivedDataPath build \
             build
 
+      - name: Check photo orientations, transparency, pet physics and imports
+        script: bash scripts/test-ios.sh
+
       - name: Package unsigned .ipa
         script: |
           mkdir -p Payload
@@ -45,3 +48,4 @@ workflows:
           zip -r TendiesMaker-unsigned.ipa Payload
     artifacts:
       - TendiesMaker-unsigned.ipa
+      - build/TestResults.xcresult

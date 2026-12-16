@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ProjectsListView: View {
-    @StateObject private var store = ProjectsStore()
+    @ObservedObject var store: ProjectsStore
     @State private var openedProject: WallpaperProject?
     @State private var showingImporter = false
     @State private var importError: String?
@@ -10,9 +10,7 @@ struct ProjectsListView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                LinearGradient(colors: [Color(red: 0.04, green: 0.04, blue: 0.09), .black],
-                               startPoint: .top, endPoint: .bottom)
-                    .ignoresSafeArea()
+                MenuBackground()
 
                 ScrollView {
                     VStack(spacing: 20) {
@@ -104,10 +102,12 @@ struct ProjectsListView: View {
             openedProject = project
         } label: {
             HStack(spacing: 14) {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color.white.opacity(0.08))
-                    .frame(width: 50, height: 90)
-                    .overlay(Image(systemName: "photo").foregroundStyle(.white.opacity(0.4)))
+                LayerStackView(layers: project.previewLayers, state: .locked,
+                    imagesProvider: { ImageStore.load(fileName: $0, in: project) },
+                    showClock: false, isPlaying: false)
+                    .frame(width: 54, height: 116)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1)))
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(project.name)

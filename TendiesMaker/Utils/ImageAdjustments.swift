@@ -8,7 +8,12 @@ enum ImageAdjustments {
     /// Полный пайплайн цветокоррекции + фильтр для фото-слоя, в одном месте —
     /// используется и в живом превью, и при экспорте, чтобы они не расходились.
     static func apply(to image: UIImage, data: PhotoLayerData) -> UIImage? {
-        guard let cg = image.cgImage else { return image }
+        let normalized = image.normalizedForEditing()
+        guard let cg = normalized.cgImage else { return normalized }
+        if data.brightness == 0, data.contrast == 0, data.saturation == 0,
+           data.temperature == 0, data.tint == 0, data.filter == .original {
+            return normalized
+        }
         var ci = CIImage(cgImage: cg)
 
         if data.brightness != 0 || data.contrast != 0 || data.saturation != 0 {
@@ -50,12 +55,13 @@ enum ImageAdjustments {
         }
 
         guard let outCG = context.createCGImage(ci, from: ci.extent) else { return image }
-        return UIImage(cgImage: outCG)
+        return UIImage(cgImage: outCG, scale: normalized.scale, orientation: .up)
     }
 
     /// Приглушённый вариант для предпросмотра AOD.
     static func aodVariant(of image: UIImage) -> UIImage? {
-        guard let cg = image.cgImage else { return image }
+        let normalized = image.normalizedForEditing()
+        guard let cg = normalized.cgImage else { return normalized }
         let filter = CIFilter.colorControls()
         filter.inputImage = CIImage(cgImage: cg)
         filter.brightness = -0.55

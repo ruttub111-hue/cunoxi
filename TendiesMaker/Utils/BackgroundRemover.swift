@@ -10,7 +10,7 @@ import CoreVideo
 /// это ограничение самой модели Vision, а не недоработка кода.
 enum BackgroundRemover {
     static func removeBackground(from image: UIImage) -> UIImage? {
-        guard let cgImage = image.cgImage else { return image }
+        guard let cgImage = image.normalizedForEditing().cgImage else { return nil }
 
         let request = VNGeneratePersonSegmentationRequest()
         request.qualityLevel = .accurate
@@ -20,11 +20,11 @@ enum BackgroundRemover {
         do {
             try handler.perform([request])
         } catch {
-            return image
+            return nil
         }
 
         guard let maskPixelBuffer = request.results?.first?.pixelBuffer else {
-            return image
+            return nil
         }
 
         let maskImage = CIImage(cvPixelBuffer: maskPixelBuffer)
@@ -43,7 +43,7 @@ enum BackgroundRemover {
 
         let context = CIContext()
         guard let output = blend, let outCG = context.createCGImage(output, from: inputImage.extent) else {
-            return image
+            return nil
         }
         return UIImage(cgImage: outCG)
     }

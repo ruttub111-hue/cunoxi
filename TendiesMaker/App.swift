@@ -4,7 +4,7 @@ import SwiftUI
 struct TendiesMakerApp: App {
     var body: some Scene {
         WindowGroup {
-            ProjectsListView()
+            AppRootView()
                 .preferredColorScheme(.dark)
         }
     }

@@ -28,11 +28,13 @@ enum TendiesExporter {
             return f.string(from: Date())
         }()
         let view = LayerStackView(
-            layers: project.layers,
+            layers: project.previewLayers,
             state: state,
             imagesProvider: { ImageStore.load(fileName: $0, in: project) },
-            showClock: true,
-            timeText: timeText
+            showClock: false,
+            timeText: timeText,
+            isPlaying: false,
+            renderingStill: true
         )
         .frame(width: size.width, height: size.height)
 
@@ -116,7 +118,9 @@ enum TendiesExporter {
         try? FileManager.default.createDirectory(at: project.folderURL, withIntermediateDirectories: true)
         for (name, data) in entries where name.hasPrefix("assets/") {
             let fileName = String(name.dropFirst("assets/".count))
-            guard !fileName.isEmpty else { continue }
+            guard !fileName.isEmpty,
+                  URL(fileURLWithPath: fileName).lastPathComponent == fileName,
+                  !fileName.contains("\\"), fileName != ".", fileName != ".." else { continue }
             let destination = project.folderURL.appendingPathComponent(fileName)
             try? data.write(to: destination, options: .atomic)
         }
@@ -127,6 +131,8 @@ enum TendiesExporter {
         let safeName = name
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: " ", with: "_")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "\\", with: "_")
         let fileName = (safeName.isEmpty ? "Project" : safeName) + "." + ext
         let tmpURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
         do {

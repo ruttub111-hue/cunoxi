@@ -3,14 +3,16 @@ import SwiftUI
 struct LayerPropertiesPanel: View {
     @Binding var layer: WallpaperLayer
     var isRemovingBackground: Bool = false
+    var onPickVideo: (() -> Void)? = nil
     let onPickPhoto: () -> Void
     let onRemoveBackground: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
+            PanelSection(title: "Положение") {
             TextField("Имя слоя", text: $layer.name)
                 .textFieldStyle(.roundedBorder)
-                .foregroundStyle(.black)
+                .foregroundStyle(.primary)
 
             GlassSlider(title: "Позиция по X", value: $layer.transform.x, range: 0...1)
             GlassSlider(title: "Позиция по Y", value: $layer.transform.y, range: 0...1)
@@ -20,9 +22,8 @@ struct LayerPropertiesPanel: View {
             GlassSlider(title: "Поворот", value: $layer.transform.rotationDegrees, range: -180...180) {
                 String(format: "%.0f°", $0)
             }
-
-            Divider().background(.white.opacity(0.15))
-
+            }
+            PanelSection(title: layer.kind.title) {
             switch layer.kind {
             case .shape: shapeControls
             case .gradient: gradientControls
@@ -32,14 +33,10 @@ struct LayerPropertiesPanel: View {
             case .photo: photoControls
             case .video: videoControls
             }
-
-            Divider().background(.white.opacity(0.15))
-            animationControls
-
-            Divider().background(.white.opacity(0.15))
-            visibilityControls
+            }
+            PanelSection(title: "Анимация") { animationControls }
+            PanelSection(title: "Состояния экрана") { visibilityControls }
         }
-        .tint(.white)
         .foregroundStyle(.white)
     }
 
@@ -85,7 +82,7 @@ struct LayerPropertiesPanel: View {
         if let binding = Binding($layer.text) {
             TextField("Текст", text: binding.text)
                 .textFieldStyle(.roundedBorder)
-                .foregroundStyle(.black)
+                .foregroundStyle(.primary)
             GlassSlider(title: "Размер шрифта", value: binding.fontSize, range: 10...120)
             Toggle("Жирный", isOn: binding.bold)
             Picker("Выравнивание", selection: binding.alignment) {
@@ -125,8 +122,10 @@ struct LayerPropertiesPanel: View {
             Text("Рисуй пальцем прямо здесь:")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            BrushDrawingCanvas(data: binding, canvasSize: CGSize(width: 300, height: 300))
-                .frame(width: 300, height: 300)
+            GeometryReader { geo in
+                BrushDrawingCanvas(data: binding, canvasSize: geo.size)
+            }
+                .aspectRatio(1, contentMode: .fit)
                 .background(RoundedRectangle(cornerRadius: 16).fill(.white.opacity(0.06)))
 
             Button(role: .destructive) {
@@ -161,6 +160,17 @@ struct LayerPropertiesPanel: View {
             .pickerStyle(.segmented)
 
             GlassSlider(title: "Скругление углов", value: binding.cornerRadius, range: 0...100)
+            HStack {
+                Button("−90°") { binding.wrappedValue.rotationDegrees -= 90 }
+                Button("+90°") { binding.wrappedValue.rotationDegrees += 90 }
+                Spacer()
+                Button { binding.wrappedValue.mirrorHorizontal = !(binding.wrappedValue.mirrorHorizontal ?? false) } label: {
+                    Image(systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right")
+                }.accessibilityLabel("Отразить по горизонтали")
+                Button { binding.wrappedValue.mirrorVertical = !(binding.wrappedValue.mirrorVertical ?? false) } label: {
+                    Image(systemName: "arrow.up.and.down.righttriangle.up.righttriangle.down")
+                }.accessibilityLabel("Отразить по вертикали")
+            }.buttonStyle(.bordered)
 
             Text("Фильтр").font(.subheadline.weight(.medium))
             Picker("Фильтр", selection: binding.filter) {
@@ -171,8 +181,8 @@ struct LayerPropertiesPanel: View {
             .pickerStyle(.segmented)
 
             GlassSlider(title: "Яркость", value: binding.brightness, range: -0.5...0.5) { String(format: "%+.2f", $0) }
-            GlassSlider(title: "Контраст", value: binding.contrast, range: -0.5...1.0) { String(format: "%+.2f", $0) }
-            GlassSlider(title: "Насыщенность", value: binding.saturation, range: -1...1) { String(format: "%+.2f", $0) }
+            GlassSlider(title: "Контраст", value: binding.contrast, range: -0.5...1.0) { String(format: "%.2f", 1 + $0) }
+            GlassSlider(title: "Насыщенность", value: binding.saturation, range: -1...1) { String(format: "%.2f", 1 + $0) }
             GlassSlider(title: "Температура", value: binding.temperature, range: -1...1) { String(format: "%+.2f", $0) }
             GlassSlider(title: "Оттенок", value: binding.tint, range: -1...1) { String(format: "%+.2f", $0) }
             GlassSlider(title: "Размытие (жидкое стекло)", value: binding.blurRadius, range: 0...20)
@@ -209,9 +219,12 @@ struct LayerPropertiesPanel: View {
 
     @ViewBuilder
     private var videoControls: some View {
-        Text("Слой «Видео» хранит превью-кадр и ссылку на файл. Живое проигрывание видео как обоев средствами обычного (без джейлбрейка) iOS не поддерживается системой — экспорт даст статичный кадр с иконкой play.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 12) {
+            Button { onPickVideo?() } label: { Label("Выбрать / заменить видео", systemImage: "video.badge.plus") }
+                .buttonStyle(.bordered)
+            Text("Видео воспроизводится в приложении. В Фото и статичный экспорт сохраняется первый кадр.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     // MARK: - Анимация (общая для любого типа слоя)
@@ -221,7 +234,7 @@ struct LayerPropertiesPanel: View {
         let animationBinding: Binding<LayerAnimation> = $layer[dynamicMember: \.animation]
 
         return VStack(alignment: .leading, spacing: 14) {
-            Text("Анимация (всегда в цикле)")
+            Text("Всегда в цикле")
                 .font(.subheadline.weight(.semibold))
 
             Picker("Тип", selection: animationBinding.type) {
@@ -229,6 +242,7 @@ struct LayerPropertiesPanel: View {
                     Text(type.title).tag(type)
                 }
             }
+            .pickerStyle(.menu)
 
             if layer.animation.type != .none {
                 GlassSlider(title: "Длительность", value: animationBinding.duration, range: 0.1...3) {
@@ -254,6 +268,11 @@ struct LayerPropertiesPanel: View {
             Toggle("Показывать: Заблокирован", isOn: $layer.showOnLocked)
             Toggle("Показывать: Разблокирован", isOn: $layer.showOnUnlocked)
             Toggle("Показывать: AOD", isOn: $layer.showOnAOD)
+            HStack {
+                Button("Только Блок") { layer.showOnLocked = true; layer.showOnUnlocked = false; layer.showOnAOD = false }
+                Button("Только Разблок") { layer.showOnLocked = false; layer.showOnUnlocked = true; layer.showOnAOD = false }
+                Button("Все") { layer.showOnLocked = true; layer.showOnUnlocked = true; layer.showOnAOD = true }
+            }.font(.caption).buttonStyle(.bordered)
         }
     }
 }
@@ -274,7 +293,7 @@ struct ColorHexField: View {
                 .overlay(Circle().stroke(.white.opacity(0.4), lineWidth: 1))
             TextField("#RRGGBB", text: $hex)
                 .textFieldStyle(.roundedBorder)
-                .foregroundStyle(.black)
+                .foregroundStyle(.primary)
                 .frame(width: 100)
                 .autocapitalization(.none)
         }

@@ -98,7 +98,7 @@ final class SimpleZip {
         }
     }()
 
-    private static func crc32(_ data: Data) -> UInt32 {
+    fileprivate static func crc32(_ data: Data) -> UInt32 {
         var crc: UInt32 = 0xFFFFFFFF
         for byte in data {
             let index = (crc ^ UInt32(byte)) & 0xFF
@@ -126,16 +126,23 @@ enum SimpleZipReader {
         while offset + 4 <= bytes.count {
             let signature = u32(offset)
             guard signature == 0x04034b50 else { break } // конец локальных записей
+            guard bytes.count - offset >= 30,
+                  u16(offset + 8) == 0,
+                  u16(offset + 6) & 0x0009 == 0 else { return [:] }
             let compressedSize = u32(offset + 18)
+            guard compressedSize == u32(offset + 22) else { return [:] }
             let nameLength = u16(offset + 26)
             let extraLength = u16(offset + 28)
             let nameStart = offset + 30
             let dataStart = nameStart + nameLength + extraLength
-            guard dataStart + compressedSize <= bytes.count else { break }
+            guard nameLength > 0, dataStart <= bytes.count,
+                  compressedSize <= bytes.count - dataStart else { return [:] }
 
             let nameData = Data(bytes[nameStart..<(nameStart + nameLength)])
             let name = String(data: nameData, encoding: .utf8) ?? ""
             let fileData = Data(bytes[dataStart..<(dataStart + compressedSize)])
+            guard !name.isEmpty, result[name] == nil,
+                  SimpleZip.crc32(fileData) == UInt32(u32(offset + 14)) else { return [:] }
             result[name] = fileData
 
             offset = dataStart + compressedSize

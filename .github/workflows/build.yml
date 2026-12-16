@@ -54,6 +54,9 @@ jobs:
           cp -R "build/Build/Products/Release-iphoneos/TendiesMaker.app" Payload/
           zip -r TendiesMaker-unsigned.ipa Payload
 
+      - name: Run iOS regression checks
+        run: bash scripts/test-ios.sh
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:

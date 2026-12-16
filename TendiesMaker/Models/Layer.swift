@@ -158,6 +158,8 @@ struct PhotoLayerData: Codable, Equatable, Hashable {
     var filter: PhotoFilter = .original
     var fitMode: PhotoFitMode = .fill
     var cornerRadius: Double = 0
+    var mirrorHorizontal: Bool?
+    var mirrorVertical: Bool?
     /// Честно: это сегментация людей через Vision (VNGeneratePersonSegmentationRequest) —
     /// работает только для людей в кадре и только приблизительно по краям волос/меха;
     /// это не универсальное удаление фона для любого объекта.

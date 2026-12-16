@@ -16,6 +16,9 @@ struct LayerStackView: View {
     let imagesProvider: (String) -> UIImage?
     var showClock: Bool = true
     var timeText: String = ""
+    var isPlaying: Bool = true
+    var renderingStill: Bool = false
+    var mediaDirectory: URL? = nil
 
     private var belowClockLayers: [WallpaperLayer] {
         layers.filter { !($0.photo?.renderAboveClock ?? false) }
@@ -26,43 +29,51 @@ struct LayerStackView: View {
 
     var body: some View {
         GeometryReader { geo in
+            let canvas = CGSize(width: 393, height: 852)
             ZStack {
+                Color.black
                 ForEach(belowClockLayers) { layer in
-                    layerIfVisible(layer, in: geo.size)
+                    layerIfVisible(layer, in: canvas)
                 }
-                if showClock {
+                if showClock && state != .unlocked {
                     clockView
-                        .position(x: geo.size.width / 2, y: geo.size.height * 0.22)
+                        .position(x: canvas.width / 2, y: canvas.height * 0.2)
                 }
                 ForEach(aboveClockLayers) { layer in
-                    layerIfVisible(layer, in: geo.size)
+                    layerIfVisible(layer, in: canvas)
                 }
             }
-            .frame(width: geo.size.width, height: geo.size.height)
+            .frame(width: canvas.width, height: canvas.height)
             .clipped()
             .modifier(AODDimming(active: state == .aod))
+            .scaleEffect(x: geo.size.width / canvas.width, y: geo.size.height / canvas.height, anchor: .topLeading)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
         }
     }
 
     @ViewBuilder
     private var clockView: some View {
-        Text(timeText)
-            .font(.system(size: state == .aod ? 48 : 56, weight: .thin))
-            .foregroundStyle(state == .aod ? .white.opacity(0.75) : .white)
+        VStack(spacing: 6) {
+            if state == .locked {
+                Text(Date(), format: .dateTime.weekday(.wide).day().month(.wide))
+                    .font(.system(size: 18, weight: .semibold))
+            }
+            Text(timeText)
+                .font(.system(size: 88, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+        }
+        .foregroundStyle(state == .aod ? .white.opacity(0.75) : .white)
     }
 
     @ViewBuilder
     private func layerIfVisible(_ layer: WallpaperLayer, in size: CGSize) -> some View {
         if layer.isVisible(in: state) {
-            AnimatedLayerContainer(animation: layer.animation) {
+            AnimatedLayerContainer(animation: layer.animation, isPlaying: isPlaying && !renderingStill) {
                 layerView(layer, in: size)
             }
-            .position(
-                x: layer.transform.x * size.width,
-                y: layer.transform.y * size.height
-            )
             .scaleEffect(layer.transform.scale)
             .rotationEffect(.degrees(layer.transform.rotationDegrees))
+            .position(x: layer.transform.x * size.width, y: layer.transform.y * size.height)
         }
     }
 
@@ -76,16 +87,24 @@ struct LayerStackView: View {
         case .text:
             if let d = layer.text { TextLayerView(data: d) }
         case .particles:
-            if let d = layer.particles { ParticlesLayerView(data: d, canvasSize: size) }
+            if let d = layer.particles { ParticlesLayerView(data: d, canvasSize: size, isPlaying: isPlaying && !renderingStill) }
         case .brush:
             if let d = layer.brush { BrushLayerView(data: d, canvasSize: size) }
         case .photo:
             if let d = layer.photo, let image = imagesProvider(d.fileName) {
-                PhotoLayerView(data: d, image: image, canvasSize: size)
+                PhotoLayerView(data: d, image: image, canvasSize: size, renderingStill: renderingStill)
+                    .id(d.fileName)
             }
         case .video:
             if let d = layer.video {
-                VideoLayerPlaceholderView(data: d, image: d.thumbnailFileName.flatMap(imagesProvider))
+                if !d.fileName.isEmpty, !renderingStill, isPlaying, let mediaDirectory,
+                   FileManager.default.fileExists(atPath: mediaDirectory.appendingPathComponent(d.fileName).path) {
+                    LoopingVideo(url: mediaDirectory.appendingPathComponent(d.fileName))
+                        .frame(width: size.width, height: size.height).allowsHitTesting(false)
+                } else if let file = d.thumbnailFileName, let image = imagesProvider(file) {
+                    Image(uiImage: image).resizable().scaledToFill()
+                        .frame(width: size.width, height: size.height).clipped()
+                }
             }
         }
     }
@@ -105,10 +124,11 @@ private struct AODDimming: ViewModifier {
 /// в статичный .tendies попадает один замороженный кадр этой анимации.
 private struct AnimatedLayerContainer<Content: View>: View {
     let animation: LayerAnimation
+    var isPlaying: Bool = true
     @ViewBuilder var content: Content
 
     var body: some View {
-        if animation.type == .none {
+        if animation.type == .none || !isPlaying {
             content
         } else {
             TimelineView(.animation) { timeline in
@@ -230,6 +250,13 @@ private struct PhotoLayerView: View {
     let data: PhotoLayerData
     let image: UIImage
     let canvasSize: CGSize
+    var renderingStill: Bool = false
+    @State private var processed: UIImage?
+
+    private struct ProcessingKey: Hashable {
+        let data: PhotoLayerData
+        let image: ObjectIdentifier
+    }
 
     var body: some View {
         Group {
@@ -244,14 +271,34 @@ private struct PhotoLayerView: View {
                     .frame(width: canvasSize.width, height: canvasSize.height)
             }
         }
+        .scaleEffect(x: (data.mirrorHorizontal ?? false) ? -1 : 1,
+                     y: (data.mirrorVertical ?? false) ? -1 : 1)
         .rotationEffect(.degrees(data.rotationDegrees))
         .blur(radius: data.blurRadius)
         .clipShape(RoundedRectangle(cornerRadius: data.cornerRadius, style: .continuous))
+        .task(id: ProcessingKey(data: data, image: ObjectIdentifier(image))) {
+            guard !renderingStill else { return }
+            try? await Task.sleep(nanoseconds: 30_000_000)
+            guard !Task.isCancelled else { return }
+            let source = image
+            let settings = data
+            let result: UIImage? = await withCheckedContinuation { continuation in
+                PhotoProcessing.queue.async {
+                    continuation.resume(returning: ImageAdjustments.apply(to: source, data: settings))
+                }
+            }
+            guard !Task.isCancelled else { return }
+            processed = result
+        }
     }
 
     private var adjustedImage: UIImage {
-        ImageAdjustments.apply(to: image, data: data) ?? image
+        renderingStill ? (ImageAdjustments.apply(to: image, data: data) ?? image) : (processed ?? image)
     }
+}
+
+private enum PhotoProcessing {
+    static let queue = DispatchQueue(label: "TendiesMaker.photo-processing", qos: .userInitiated)
 }
 
 private struct VideoLayerPlaceholderView: View {

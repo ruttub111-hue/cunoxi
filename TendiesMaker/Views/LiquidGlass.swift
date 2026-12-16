@@ -16,7 +16,7 @@ struct LiquidGlassCard<Content: View>: View {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .stroke(
                         LinearGradient(
-                            colors: [.white.opacity(0.55), .white.opacity(0.08)],
+                            colors: [.white.opacity(0.16), .white.opacity(0.03)],
                             startPoint: .topLeading, endPoint: .bottomTrailing
                         ),
                         lineWidth: 1
@@ -36,12 +36,12 @@ struct GlassIconButton: View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(isActive ? .white : .white.opacity(0.7))
+                .foregroundStyle(isActive ? Color.white : Color.accentColor)
                 .frame(width: 44, height: 44)
                 .background(
                     Circle().fill(isActive ? AnyShapeStyle(Color.accentColor.opacity(0.6)) : AnyShapeStyle(.ultraThinMaterial))
                 )
-                .overlay(Circle().stroke(.white.opacity(0.35), lineWidth: 1))
+                .overlay(Circle().stroke(.white.opacity(0.12), lineWidth: 1))
         }
     }
 }
@@ -54,17 +54,32 @@ struct GlassSlider: View {
     var format: (Double) -> String = { String(format: "%.0f", $0) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(title)
-                    .font(.subheadline.weight(.medium))
-                Spacer()
-                Text(format(value))
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
+        HStack(spacing: 12) {
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .frame(width: 100, alignment: .leading)
             Slider(value: $value, in: range)
-                .tint(.white.opacity(0.9))
+                .accessibilityLabel(title)
+            Text(format(value))
+                .font(.caption.monospacedDigit().weight(.medium))
+                .lineLimit(1).minimumScaleFactor(0.65)
+                .frame(width: 58, height: 32)
+                .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 9))
+        }
+        .padding(.vertical, 7)
+    }
+}
+
+struct PanelSection<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !title.isEmpty {
+                Text(title.uppercased()).font(.caption.weight(.semibold))
+                    .tracking(1.3).foregroundStyle(.secondary).padding(.leading, 6)
+            }
+            LiquidGlassCard { VStack(alignment: .leading, spacing: 10) { content } }
         }
     }
 }
