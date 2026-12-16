@@ -2,6 +2,15 @@ import SwiftUI
 
 enum BottomTab: String, CaseIterable {
     case layers = "Слои", properties = "Свойства", states = "Состояния", project = "Проект"
+
+    var icon: String {
+        switch self {
+        case .layers: return "square.3.layers.3d"
+        case .properties: return "slider.horizontal.3"
+        case .states: return "rectangle.on.rectangle"
+        case .project: return "square.and.arrow.up"
+        }
+    }
 }
 
 struct EditorView: View {
@@ -11,15 +20,16 @@ struct EditorView: View {
 
     @State private var project: WallpaperProject
     @State private var previewState: PreviewState = .locked
-    @State private var isPlaying = false
     @State private var bottomTab: BottomTab = .layers
     @State private var selectedLayerID: UUID?
     @State private var showingAddMenu = false
     @State private var showingPhotoPicker = false
     @State private var showingShareSheet = false
+    @State private var showingLivePreview = false
     @State private var exportedURL: URL?
     @State private var exportError: String?
     @State private var pendingPhotoTargetLayerID: UUID?
+    @State private var isRemovingBackground = false
 
     private let canvasSize = CGSize(width: 1179, height: 2556) // iPhone 14/15 Pro
 
@@ -36,7 +46,7 @@ struct EditorView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            BackgroundGradient()
             VStack(spacing: 0) {
                 topBar
                 canvasPreview
@@ -63,6 +73,15 @@ struct EditorView: View {
                 ActivityView(items: [exportedURL])
             }
         }
+        .fullScreenCover(isPresented: $showingLivePreview) {
+            LivePreviewView(
+                layers: project.layers,
+                imagesProvider: { ImageStore.load(fileName: $0, in: project) },
+                supportsAOD: project.enableAOD
+            ) {
+                showingLivePreview = false
+            }
+        }
         .alert("Не получилось экспортировать", isPresented: .constant(exportError != nil)) {
             Button("Ок") { exportError = nil }
         } message: {
@@ -83,10 +102,10 @@ struct EditorView: View {
                 .font(.headline)
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: 200)
+                .frame(maxWidth: 180)
             Spacer()
-            GlassIconButton(systemName: isPlaying ? "pause.fill" : "play.fill", isActive: isPlaying) {
-                isPlaying.toggle()
+            GlassIconButton(systemName: "eye.fill") {
+                showingLivePreview = true
             }
         }
         .padding(.horizontal, 20)
@@ -104,33 +123,22 @@ struct EditorView: View {
                 LayerStackView(
                     layers: project.layers,
                     state: previewState,
-                    imagesProvider: { ImageStore.load(fileName: $0, in: project) }
+                    imagesProvider: { ImageStore.load(fileName: $0, in: project) },
+                    showClock: true,
+                    timeText: currentTimeString
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 46, style: .continuous))
-
-                if previewState != .aod {
-                    VStack {
-                        Text(currentTimeString)
-                            .font(.system(size: 54, weight: .thin))
-                            .foregroundStyle(.white)
-                            .padding(.top, 50)
-                        Spacer()
-                    }
-                } else {
-                    VStack {
-                        Text(currentTimeString)
-                            .font(.system(size: 48, weight: .thin))
-                            .foregroundStyle(.white.opacity(0.7))
-                            .padding(.top, 50)
-                        Spacer()
-                    }
-                }
             }
             .frame(width: canvasSize.width * scale, height: canvasSize.height * scale)
             .overlay(
                 RoundedRectangle(cornerRadius: 46, style: .continuous)
-                    .stroke(.white.opacity(0.15), lineWidth: 4)
+                    .stroke(
+                        LinearGradient(colors: [.white.opacity(0.4), .white.opacity(0.08)],
+                                       startPoint: .top, endPoint: .bottom),
+                        lineWidth: 4
+                    )
             )
+            .shadow(color: .black.opacity(0.5), radius: 30, y: 15)
             .position(x: geo.size.width / 2, y: geo.size.height / 2)
         }
         .frame(height: 420)
@@ -149,10 +157,10 @@ struct EditorView: View {
         HStack(spacing: 8) {
             ForEach(PreviewState.allCases, id: \.self) { state in
                 Button {
-                    previewState = state
+                    withAnimation(.spring(response: 0.3)) { previewState = state }
                 } label: {
                     Text(state.rawValue)
-                        .font(.subheadline.weight(.medium))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(previewState == state ? .black : .white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
@@ -170,13 +178,27 @@ struct EditorView: View {
 
     private var bottomPanel: some View {
         VStack(spacing: 10) {
-            Picker("", selection: $bottomTab) {
+            HStack(spacing: 6) {
                 ForEach(BottomTab.allCases, id: \.self) { tab in
-                    Text(tab.rawValue).tag(tab)
+                    Button {
+                        bottomTab = tab
+                    } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: tab.icon)
+                                .font(.system(size: 16, weight: .semibold))
+                            Text(tab.rawValue).font(.caption2.weight(.medium))
+                        }
+                        .foregroundStyle(bottomTab == tab ? .white : .white.opacity(0.5))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(bottomTab == tab ? Color.white.opacity(0.15) : Color.clear)
+                        )
+                    }
                 }
             }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 16)
 
             Group {
                 switch bottomTab {
@@ -186,9 +208,9 @@ struct EditorView: View {
                 case .project: projectTab
                 }
             }
-            .frame(maxHeight: 260)
+            .frame(maxHeight: 280)
         }
-        .padding(.top, 6)
+        .padding(.top, 10)
         .padding(.bottom, 24)
         .background(
             RoundedRectangle(cornerRadius: 32, style: .continuous)
@@ -263,9 +285,13 @@ struct EditorView: View {
             if let layer = selectedLayer {
                 LayerPropertiesPanel(
                     layer: binding(for: layer.id),
+                    isRemovingBackground: isRemovingBackground,
                     onPickPhoto: {
                         pendingPhotoTargetLayerID = layer.id
                         showingPhotoPicker = true
+                    },
+                    onRemoveBackground: {
+                        removeBackground(for: layer.id)
                     }
                 )
                 .padding(.horizontal, 20)
@@ -282,7 +308,7 @@ struct EditorView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Toggle("Показывать на заблокированном экране", isOn: $project.showOnLockScreen)
                 Toggle("Поддержка AOD (Always-On Display)", isOn: $project.enableAOD)
-                Text("Переключай вкладки «Блок / Разблок / AOD» выше канваса, чтобы увидеть, как слои будут выглядеть в каждом состоянии.")
+                Text("Переключай вкладки «Блок / Разблок / AOD» выше канваса, чтобы увидеть общий вид. Какие именно слои показывать в каждом состоянии — настраивается в «Свойства» выбранного слоя (переключатели «Показывать: …»).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -362,6 +388,23 @@ struct EditorView: View {
         project.layers[index].photo?.fileName = fileName
     }
 
+    private func removeBackground(for layerID: UUID) {
+        guard let index = project.layers.firstIndex(where: { $0.id == layerID }),
+              let fileName = project.layers[index].photo?.fileName,
+              let image = ImageStore.load(fileName: fileName, in: project) else { return }
+
+        isRemovingBackground = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let processed = BackgroundRemover.removeBackground(from: image)
+            DispatchQueue.main.async {
+                isRemovingBackground = false
+                guard let processed, let newFileName = ImageStore.save(processed, in: project) else { return }
+                project.layers[index].photo?.fileName = newFileName
+                project.layers[index].photo?.backgroundRemoved = true
+            }
+        }
+    }
+
     private func export() {
         guard let result = TendiesExporter.exportTendies(project: project, screenSize: canvasSize) else {
             exportError = "Не удалось собрать .tendies. Проверь, что есть хотя бы один видимый слой."
@@ -378,5 +421,15 @@ struct EditorView: View {
         }
         exportedURL = result.fileURL
         showingShareSheet = true
+    }
+}
+
+private struct BackgroundGradient: View {
+    var body: some View {
+        LinearGradient(
+            colors: [Color(red: 0.07, green: 0.05, blue: 0.14), Color(red: 0.02, green: 0.02, blue: 0.05)],
+            startPoint: .top, endPoint: .bottom
+        )
+        .ignoresSafeArea()
     }
 }

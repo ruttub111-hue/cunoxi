@@ -22,10 +22,17 @@ enum TendiesExporter {
         state: PreviewState,
         size: CGSize
     ) -> UIImage? {
+        let timeText: String = {
+            let f = DateFormatter()
+            f.dateFormat = "HH:mm"
+            return f.string(from: Date())
+        }()
         let view = LayerStackView(
             layers: project.layers,
             state: state,
-            imagesProvider: { ImageStore.load(fileName: $0, in: project) }
+            imagesProvider: { ImageStore.load(fileName: $0, in: project) },
+            showClock: true,
+            timeText: timeText
         )
         .frame(width: size.width, height: size.height)
 

@@ -45,6 +45,59 @@ enum ParticleStyle: String, Codable, CaseIterable {
     }
 }
 
+/// Фильтр изображения — применяется поверх обычной цветокоррекции.
+enum PhotoFilter: String, Codable, CaseIterable, Hashable {
+    case original, blackAndWhite, blackAndWhiteContrast, sepia
+
+    var title: String {
+        switch self {
+        case .original: return "Оригинал"
+        case .blackAndWhite: return "ЧБ"
+        case .blackAndWhiteContrast: return "ЧБ контраст"
+        case .sepia: return "Сепия"
+        }
+    }
+}
+
+/// Как фото вписывается в свою рамку на холсте.
+enum PhotoFitMode: String, Codable, CaseIterable, Hashable {
+    case fit, fill, stretch
+
+    var title: String {
+        switch self {
+        case .fit: return "Вписать"
+        case .fill: return "Заполнить"
+        case .stretch: return "Растянуть"
+        }
+    }
+}
+
+/// Анимация слоя — лёгкая, циклическая, применяется в превью и переживает в экспорт
+/// только как статичный кадр (как и частицы — живые обои не длятся сами по себе
+/// без приложения-хоста, честно см. README).
+enum LayerAnimationType: String, Codable, CaseIterable, Hashable {
+    case none, rotate, sway, pulse, shiftX, shiftY, flicker, fall
+
+    var title: String {
+        switch self {
+        case .none: return "Нет"
+        case .rotate: return "Вращение"
+        case .sway: return "Покачивание"
+        case .pulse: return "Пульсация"
+        case .shiftX: return "Сдвиг по X"
+        case .shiftY: return "Сдвиг по Y"
+        case .flicker: return "Мерцание"
+        case .fall: return "Падение"
+        }
+    }
+}
+
+struct LayerAnimation: Codable, Equatable, Hashable {
+    var type: LayerAnimationType = .none
+    var duration: Double = 0.5   // секунды на один цикл
+    var strength: Double = 0.2   // 0...1, амплитуда эффекта
+}
+
 /// Общие параметры положения слоя на холсте (0...1 — доля от размера холста,
 /// так слой одинаково ложится на любое разрешение экрана).
 struct LayerTransform: Codable, Equatable, Hashable {
@@ -99,7 +152,19 @@ struct PhotoLayerData: Codable, Equatable, Hashable {
     var brightness: Double = 0
     var contrast: Double = 0
     var saturation: Double = 0
+    var temperature: Double = 0   // -1 (холоднее) ... 1 (теплее)
+    var tint: Double = 0          // -1 (зеленее) ... 1 (пурпурнее)
     var blurRadius: Double = 0
+    var filter: PhotoFilter = .original
+    var fitMode: PhotoFitMode = .fill
+    var cornerRadius: Double = 0
+    /// Честно: это сегментация людей через Vision (VNGeneratePersonSegmentationRequest) —
+    /// работает только для людей в кадре и только приблизительно по краям волос/меха;
+    /// это не универсальное удаление фона для любого объекта.
+    var backgroundRemoved: Bool = false
+    /// Рисовать этот слой поверх текста времени (эффект "глубины" как на живых обоях
+    /// Apple, где человек оказывается перед часами).
+    var renderAboveClock: Bool = false
 }
 
 struct VideoLayerData: Codable, Equatable, Hashable {
@@ -117,6 +182,13 @@ struct WallpaperLayer: Identifiable, Codable, Equatable, Hashable {
     var kind: LayerKind
     var isVisible: Bool = true
     var transform: LayerTransform = LayerTransform()
+    var animation: LayerAnimation = LayerAnimation()
+
+    /// Показывать слой в каждом из трёх состояний экрана по отдельности
+    /// (аналог переключателей "Показывать: Заблокирован/Разблокирован/AOD").
+    var showOnLocked: Bool = true
+    var showOnUnlocked: Bool = true
+    var showOnAOD: Bool = true
 
     var shape: ShapeLayerData?
     var gradient: GradientLayerData?
@@ -125,6 +197,15 @@ struct WallpaperLayer: Identifiable, Codable, Equatable, Hashable {
     var brush: BrushLayerData?
     var photo: PhotoLayerData?
     var video: VideoLayerData?
+
+    func isVisible(in state: PreviewState) -> Bool {
+        guard isVisible else { return false }
+        switch state {
+        case .locked: return showOnLocked
+        case .unlocked: return showOnUnlocked
+        case .aod: return showOnAOD
+        }
+    }
 
     static func makeDefault(kind: LayerKind) -> WallpaperLayer {
         var layer = WallpaperLayer(name: kind.title, kind: kind)

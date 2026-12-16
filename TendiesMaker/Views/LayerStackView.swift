@@ -6,33 +6,63 @@ enum PreviewState: String, CaseIterable {
     case aod = "AOD"
 }
 
-/// Рисует все слои проекта поверх друг друга в заданном состоянии (обычное/AOD).
-/// Используется и как живой канвас редактора, и как источник для рендера в .tendies
-/// (через ImageRenderer) — поэтому то, что видно в редакторе, 1:1 совпадает с экспортом.
+/// Рисует все слои проекта поверх друг друга в заданном состоянии (обычное/AOD),
+/// с учётом того, какие слои в этом состоянии видны, их анимаций, и слоёв
+/// "над часами" (эффект глубины). Используется и как живой канвас редактора,
+/// и как источник для рендера в .tendies — поэтому превью 1:1 совпадает с экспортом.
 struct LayerStackView: View {
     let layers: [WallpaperLayer]
     let state: PreviewState
     let imagesProvider: (String) -> UIImage?
+    var showClock: Bool = true
+    var timeText: String = ""
+
+    private var belowClockLayers: [WallpaperLayer] {
+        layers.filter { !($0.photo?.renderAboveClock ?? false) }
+    }
+    private var aboveClockLayers: [WallpaperLayer] {
+        layers.filter { $0.photo?.renderAboveClock ?? false }
+    }
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                ForEach(layers) { layer in
-                    if layer.isVisible {
-                        layerView(layer, in: geo.size)
-                            .position(
-                                x: layer.transform.x * geo.size.width,
-                                y: layer.transform.y * geo.size.height
-                            )
-                            .scaleEffect(layer.transform.scale)
-                            .rotationEffect(.degrees(layer.transform.rotationDegrees))
-                    }
+                ForEach(belowClockLayers) { layer in
+                    layerIfVisible(layer, in: geo.size)
+                }
+                if showClock {
+                    clockView
+                        .position(x: geo.size.width / 2, y: geo.size.height * 0.22)
+                }
+                ForEach(aboveClockLayers) { layer in
+                    layerIfVisible(layer, in: geo.size)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .clipped()
-            // В режиме AOD всё приглушаем — так ведёт себя настоящий Always-On Display
             .modifier(AODDimming(active: state == .aod))
+        }
+    }
+
+    @ViewBuilder
+    private var clockView: some View {
+        Text(timeText)
+            .font(.system(size: state == .aod ? 48 : 56, weight: .thin))
+            .foregroundStyle(state == .aod ? .white.opacity(0.75) : .white)
+    }
+
+    @ViewBuilder
+    private func layerIfVisible(_ layer: WallpaperLayer, in size: CGSize) -> some View {
+        if layer.isVisible(in: state) {
+            AnimatedLayerContainer(animation: layer.animation) {
+                layerView(layer, in: size)
+            }
+            .position(
+                x: layer.transform.x * size.width,
+                y: layer.transform.y * size.height
+            )
+            .scaleEffect(layer.transform.scale)
+            .rotationEffect(.degrees(layer.transform.rotationDegrees))
         }
     }
 
@@ -68,6 +98,66 @@ private struct AODDimming: ViewModifier {
             .saturation(active ? 0.15 : 1.0)
             .brightness(active ? -0.55 : 0)
     }
+}
+
+/// Оборачивает содержимое слоя лёгкой циклической анимацией (вращение, покачивание,
+/// пульсация, сдвиг, мерцание, падение) — честно: это только для живого превью,
+/// в статичный .tendies попадает один замороженный кадр этой анимации.
+private struct AnimatedLayerContainer<Content: View>: View {
+    let animation: LayerAnimation
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        if animation.type == .none {
+            content
+        } else {
+            TimelineView(.animation) { timeline in
+                let t = timeline.date.timeIntervalSinceReferenceDate
+                let phase = animation.duration > 0 ? (t.truncatingRemainder(dividingBy: animation.duration)) / animation.duration : 0
+                let angle = phase * 2 * .pi
+                let strength = animation.strength
+
+                content
+                    .modifier(animationModifier(angle: angle, strength: strength))
+            }
+        }
+    }
+
+    private func animationModifier(angle: Double, strength: Double) -> some ViewModifier {
+        LayerAnimationModifier(type: animation.type, angle: angle, strength: strength)
+    }
+}
+
+private struct LayerAnimationModifier: ViewModifier {
+    let type: LayerAnimationType
+    let angle: Double
+    let strength: Double
+
+    func body(content: Content) -> some View {
+        switch type {
+        case .none:
+            content
+        case .rotate:
+            content.rotationEffect(.radians(angle))
+        case .sway:
+            content.rotationEffect(.degrees(sin(angle) * strength * 20))
+        case .pulse:
+            content.scaleEffect(1 + sin(angle) * strength * 0.2)
+        case .shiftX:
+            content.offset(x: sin(angle) * strength * 40, y: 0)
+        case .shiftY:
+            content.offset(x: 0, y: sin(angle) * strength * 40)
+        case .flicker:
+            content.opacity(0.6 + (sin(angle) * 0.5 + 0.5) * strength.clampedUnit() * 0.4)
+        case .fall:
+            content.offset(y: (angle / (2 * .pi)) * strength * 200)
+                .opacity(1 - (angle / (2 * .pi)))
+        }
+    }
+}
+
+private extension Double {
+    func clampedUnit() -> Double { max(0, min(1, self)) }
 }
 
 // MARK: - Отдельные вьюхи под каждый тип слоя
@@ -142,22 +232,25 @@ private struct PhotoLayerView: View {
     let canvasSize: CGSize
 
     var body: some View {
-        Image(uiImage: adjustedImage)
-            .resizable()
-            .aspectRatio(contentMode: .fill)
-            .frame(width: canvasSize.width, height: canvasSize.height)
-            .rotationEffect(.degrees(data.rotationDegrees))
-            .blur(radius: data.blurRadius)
-            .clipped()
+        Group {
+            if data.fitMode == .stretch {
+                Image(uiImage: adjustedImage)
+                    .resizable()
+                    .frame(width: canvasSize.width, height: canvasSize.height)
+            } else {
+                Image(uiImage: adjustedImage)
+                    .resizable()
+                    .aspectRatio(contentMode: data.fitMode == .fit ? .fit : .fill)
+                    .frame(width: canvasSize.width, height: canvasSize.height)
+            }
+        }
+        .rotationEffect(.degrees(data.rotationDegrees))
+        .blur(radius: data.blurRadius)
+        .clipShape(RoundedRectangle(cornerRadius: data.cornerRadius, style: .continuous))
     }
 
     private var adjustedImage: UIImage {
-        ImageAdjustments.apply(
-            to: image,
-            brightness: data.brightness,
-            contrast: data.contrast,
-            saturation: data.saturation
-        ) ?? image
+        ImageAdjustments.apply(to: image, data: data) ?? image
     }
 }
 

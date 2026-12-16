@@ -2,7 +2,9 @@ import SwiftUI
 
 struct LayerPropertiesPanel: View {
     @Binding var layer: WallpaperLayer
+    var isRemovingBackground: Bool = false
     let onPickPhoto: () -> Void
+    let onRemoveBackground: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -30,6 +32,12 @@ struct LayerPropertiesPanel: View {
             case .photo: photoControls
             case .video: videoControls
             }
+
+            Divider().background(.white.opacity(0.15))
+            animationControls
+
+            Divider().background(.white.opacity(0.15))
+            visibilityControls
         }
         .tint(.white)
         .foregroundStyle(.white)
@@ -145,10 +153,55 @@ struct LayerPropertiesPanel: View {
             .buttonStyle(.borderedProminent)
             .tint(.white.opacity(0.25))
 
+            Picker("Вписывание", selection: binding.fitMode) {
+                ForEach(PhotoFitMode.allCases, id: \.self) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            GlassSlider(title: "Скругление углов", value: binding.cornerRadius, range: 0...100)
+
+            Text("Фильтр").font(.subheadline.weight(.medium))
+            Picker("Фильтр", selection: binding.filter) {
+                ForEach(PhotoFilter.allCases, id: \.self) { filter in
+                    Text(filter.title).tag(filter)
+                }
+            }
+            .pickerStyle(.segmented)
+
             GlassSlider(title: "Яркость", value: binding.brightness, range: -0.5...0.5) { String(format: "%+.2f", $0) }
             GlassSlider(title: "Контраст", value: binding.contrast, range: -0.5...1.0) { String(format: "%+.2f", $0) }
             GlassSlider(title: "Насыщенность", value: binding.saturation, range: -1...1) { String(format: "%+.2f", $0) }
+            GlassSlider(title: "Температура", value: binding.temperature, range: -1...1) { String(format: "%+.2f", $0) }
+            GlassSlider(title: "Оттенок", value: binding.tint, range: -1...1) { String(format: "%+.2f", $0) }
             GlassSlider(title: "Размытие (жидкое стекло)", value: binding.blurRadius, range: 0...20)
+
+            Toggle("Поверх часов (эффект глубины)", isOn: binding.renderAboveClock)
+
+            Button {
+                onRemoveBackground()
+            } label: {
+                if isRemovingBackground {
+                    HStack {
+                        ProgressView().tint(.white)
+                        Text("Вырезаю фон…")
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                } else {
+                    Label(binding.wrappedValue.backgroundRemoved ? "Фон вырезан ✓" : "Вырезать фон", systemImage: "person.crop.rectangle")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                }
+            }
+            .buttonStyle(.bordered)
+            .tint(.white.opacity(0.5))
+            .disabled(isRemovingBackground || binding.wrappedValue.fileName.isEmpty)
+
+            Text("Вырезание фона распознаёт силуэт человека (Vision) — для кадров без людей или со сложными краями результат может быть неточным.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -159,6 +212,46 @@ struct LayerPropertiesPanel: View {
         Text("Слой «Видео» хранит превью-кадр и ссылку на файл. Живое проигрывание видео как обоев средствами обычного (без джейлбрейка) iOS не поддерживается системой — экспорт даст статичный кадр с иконкой play.")
             .font(.caption)
             .foregroundStyle(.secondary)
+    }
+
+    // MARK: - Анимация (общая для любого типа слоя)
+
+    private var animationControls: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Анимация (всегда в цикле)")
+                .font(.subheadline.weight(.semibold))
+
+            Picker("Тип", selection: $layer.animation.type) {
+                ForEach(LayerAnimationType.allCases, id: \.self) { type in
+                    Text(type.title).tag(type)
+                }
+            }
+
+            if layer.animation.type != .none {
+                GlassSlider(title: "Длительность", value: $layer.animation.duration, range: 0.1...3) {
+                    String(format: "%.1f с", $0)
+                }
+                GlassSlider(title: "Сила", value: $layer.animation.strength, range: 0...1) {
+                    String(format: "%.2f", $0)
+                }
+            }
+
+            Text("Анимация видна в живом превью (и в полноэкранном просмотре по значку глаза). В экспортированный .tendies попадает один замороженный кадр — статичные обои не умеют сами двигаться без приложения-хоста.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: - Видимость по состояниям экрана
+
+    private var visibilityControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Показывать слой в состояниях")
+                .font(.subheadline.weight(.semibold))
+            Toggle("Показывать: Заблокирован", isOn: $layer.showOnLocked)
+            Toggle("Показывать: Разблокирован", isOn: $layer.showOnUnlocked)
+            Toggle("Показывать: AOD", isOn: $layer.showOnAOD)
+        }
     }
 }
 
