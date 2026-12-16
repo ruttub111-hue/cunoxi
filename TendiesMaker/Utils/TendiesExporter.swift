@@ -1,21 +1,16 @@
 import SwiftUI
 import UIKit
 
-/// ВАЖНО (честный статус, а не гарантия): .tendies — community-формат приложения
-/// Tendies/Zeon для depth-обоев на джейлбрейке. У меня нет официальной спецификации
-/// и нет образца реального файла для побайтовой сверки — структура ниже (zip с
-/// Lock.png/Unlock.png/+AOD.png и Info.plist) собрана по общедоступному описанию
-/// формата и не проверена в самом приложении Tendies или в PostBoard. Если найдёшь
-/// рабочий образец .tendies — пришли, сверим и поправлю имена ключей/файлов.
+/// Legacy experimental container: PNG states and metadata inside a ZIP.
+/// Compatibility with external .tendies importers has not been validated.
+/// The supported system-wallpaper flow exports PNG through Collections and Photos.
 enum TendiesExporter {
 
     struct ExportResult {
         let fileURL: URL
     }
 
-    /// Рендерит стопку слоёв в финальное изображение для одного состояния экрана
-    /// (обычное/AOD) через ImageRenderer — тот же код отрисовки, что в живом редакторе,
-    /// так что экспорт гарантированно совпадает с тем, что видно на превью.
+    /// Static wallpaper render; system clock, home icons and the pet are excluded.
     @MainActor
     static func renderState(
         project: WallpaperProject,
@@ -90,13 +85,14 @@ enum TendiesExporter {
         guard let projectData = try? JSONEncoder().encode(project) else { return nil }
         zip.add(name: "project.json", data: projectData)
 
-        if let files = try? FileManager.default.contentsOfDirectory(atPath: project.folderURL.path) {
-            for file in files {
-                let url = project.folderURL.appendingPathComponent(file)
-                if let data = try? Data(contentsOf: url) {
-                    zip.add(name: "assets/" + file, data: data)
-                }
-            }
+        let files = Set(project.layers.flatMap { layer in
+            [layer.photo?.fileName, layer.video?.fileName, layer.video?.thumbnailFileName].compactMap { $0 }
+        }.filter { !$0.isEmpty })
+        for file in files.sorted() {
+            guard URL(fileURLWithPath: file).lastPathComponent == file,
+                  !file.contains("\\"), file != ".", file != "..",
+                  let data = try? Data(contentsOf: project.folderURL.appendingPathComponent(file)) else { return nil }
+            zip.add(name: "assets/" + file, data: data)
         }
 
         return write(zip: zip, name: project.name, extension: "tendmake")
@@ -115,14 +111,27 @@ enum TendiesExporter {
         project.id = UUID()
         project.updatedAt = Date()
 
-        try? FileManager.default.createDirectory(at: project.folderURL, withIntermediateDirectories: true)
-        for (name, data) in entries where name.hasPrefix("assets/") {
+        guard project.layers.count <= 256 else { return nil }
+        let references = project.layers.flatMap { layer in
+            [layer.photo?.fileName, layer.video?.fileName, layer.video?.thumbnailFileName].compactMap { $0 }
+        }.filter { !$0.isEmpty }
+        guard references.allSatisfy({ file in
+            URL(fileURLWithPath: file).lastPathComponent == file && !file.contains("\\") &&
+                file != "." && file != ".." && entries["assets/" + file] != nil
+        }) else { return nil }
+        do {
+            try FileManager.default.createDirectory(at: project.folderURL, withIntermediateDirectories: true)
+            for (name, data) in entries where name.hasPrefix("assets/") {
             let fileName = String(name.dropFirst("assets/".count))
             guard !fileName.isEmpty,
                   URL(fileURLWithPath: fileName).lastPathComponent == fileName,
                   !fileName.contains("\\"), fileName != ".", fileName != ".." else { continue }
             let destination = project.folderURL.appendingPathComponent(fileName)
-            try? data.write(to: destination, options: .atomic)
+                try data.write(to: destination, options: .atomic)
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: project.folderURL)
+            return nil
         }
         return project
     }

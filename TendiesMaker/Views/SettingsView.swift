@@ -161,6 +161,8 @@ struct PetSettingsView: View {
                         HStack(spacing: 20) {
                             if let image = GhostArtwork.image {
                                 Image(uiImage: image).resizable().interpolation(.none).scaledToFit().frame(width: 70, height: 80)
+                            } else {
+                                Text("Рисунок питомца не найден в сборке").font(.caption).foregroundStyle(.red)
                             }
                             VStack(alignment: .leading, spacing: 5) {
                                 Text("Призрак").font(.title2.bold())
@@ -171,6 +173,7 @@ struct PetSettingsView: View {
                         }
                         Divider()
                         Toggle("Показывать питомца", isOn: $settings.petEnabled)
+                            .disabled(GhostArtwork.image == nil)
                     }
                     PanelSection(title: "Движение") {
                         Toggle("Гравитация и наклон", isOn: $settings.petGravity)

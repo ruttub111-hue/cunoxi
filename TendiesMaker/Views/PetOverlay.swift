@@ -35,9 +35,16 @@ struct PetMotion {
 }
 
 enum GhostArtwork {
+    private final class ResourceMarker: NSObject {}
+
+    static var resourceURL: URL? {
+        Bundle(for: ResourceMarker.self).url(forResource: "GhostReference", withExtension: "jpg")
+    }
+
     // Remove only the black background connected to the border; keep the dark face.
     static let image: UIImage? = {
-        guard let source = UIImage(named: "GhostReference"), let cg = source.cgImage else { return nil }
+        guard let url = resourceURL,
+              let source = UIImage(contentsOfFile: url.path), let cg = source.cgImage else { return nil }
         let width = cg.width, height = cg.height
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         let rendered = pixels.withUnsafeMutableBytes { raw -> Bool in

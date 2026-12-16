@@ -21,6 +21,10 @@ struct AppRootView: View {
         .environment(\.locale, Locale(identifier: "ru_RU"))
         .environmentObject(settings)
         .environmentObject(collection)
+        .task {
+            // Warm the JPEG decoding and flood fill away from the first Settings tap.
+            _ = await Task.detached(priority: .utility) { GhostArtwork.image }.value
+        }
         .overlay {
             if settings.petEnabled { PetOverlay().environmentObject(settings).ignoresSafeArea() }
         }

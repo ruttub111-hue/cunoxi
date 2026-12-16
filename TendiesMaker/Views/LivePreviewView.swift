@@ -11,6 +11,17 @@ struct LivePreviewView: View {
     @State private var dragOffset: CGFloat = 0
     @State private var playing = true
 
+    init(layers: [WallpaperLayer], imagesProvider: @escaping (String) -> UIImage?,
+         supportsAOD: Bool, mediaDirectory: URL? = nil, initialState: PreviewState = .locked,
+         onClose: @escaping () -> Void) {
+        self.layers = layers
+        self.imagesProvider = imagesProvider
+        self.supportsAOD = supportsAOD
+        self.mediaDirectory = mediaDirectory
+        self.onClose = onClose
+        _state = State(initialValue: initialState == .aod && !supportsAOD ? .locked : initialState)
+    }
+
     var body: some View {
         GeometryReader { geo in
             let height = max(220, min(geo.size.height - 155, 790))

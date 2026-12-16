@@ -107,7 +107,8 @@ struct EditorView: View {
                 layers: project.previewLayers,
                 imagesProvider: { ImageStore.load(fileName: $0, in: project) },
                 supportsAOD: project.enableAOD,
-                mediaDirectory: project.folderURL
+                mediaDirectory: project.folderURL,
+                initialState: previewState
             ) {
                 showingLivePreview = false
             }
@@ -431,7 +432,12 @@ struct EditorView: View {
     }
 
     private func addLayer(kind: LayerKind) {
-        let layer = WallpaperLayer.makeDefault(kind: kind)
+        var layer = WallpaperLayer.makeDefault(kind: kind)
+        if kind == .photo || kind == .video {
+            layer.showOnLocked = previewState == .locked
+            layer.showOnUnlocked = previewState == .unlocked
+            layer.showOnAOD = previewState == .aod
+        }
         project.layers.append(layer)
         selectedLayerID = layer.id
         showingAddMenu = false

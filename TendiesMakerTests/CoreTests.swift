@@ -72,11 +72,20 @@ final class CoreTests: XCTestCase {
     }
 
     func testBundledGhostHasTransparentBackground() throws {
-        let image = try XCTUnwrap(GhostArtwork.image)
+        let image = try XCTUnwrap(GhostArtwork.image, "GhostReference.jpg decoded but transparent artwork processing failed")
         let cg = try XCTUnwrap(image.cgImage)
         let bytes = try pixels(cg)
         XCTAssertEqual(bytes[3], 0)
         XCTAssertTrue(stride(from: 3, to: bytes.count, by: 4).contains { bytes[$0] > 200 })
+    }
+
+    func testGhostJPEGIsPresentAndDecodableInApplicationBundle() throws {
+        let url = try XCTUnwrap(GhostArtwork.resourceURL,
+            "GhostReference.jpg is missing from the application Copy Bundle Resources phase")
+        XCTAssertEqual(url.pathExtension, "jpg")
+        let image = try XCTUnwrap(UIImage(contentsOfFile: url.path), "Bundled JPEG cannot be decoded")
+        XCTAssertEqual(image.size.width, 736)
+        XCTAssertEqual(image.size.height, 736)
     }
 
     func testLegacyPhotoDataDecodesWithoutNewFields() throws {
@@ -102,6 +111,44 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(SimpleZipReader.readEntries(from: damaged).isEmpty)
     }
 
+    func testEditableProjectRoundTripKeepsPhotoFile() throws {
+        var source = WallpaperProject()
+        source.name = UUID().uuidString
+        defer { try? FileManager.default.removeItem(at: source.folderURL) }
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4), format: format).image { context in
+            UIColor.red.setFill(); context.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        }
+        let name = try XCTUnwrap(ImageStore.save(image, in: source))
+        var layer = WallpaperLayer.makeDefault(kind: .photo)
+        layer.photo?.fileName = name
+        source.layers = [layer]
+        let exported = try XCTUnwrap(TendiesExporter.exportProjectFile(project: source))
+        defer { try? FileManager.default.removeItem(at: exported.fileURL) }
+        let imported = try XCTUnwrap(TendiesExporter.importProjectFile(from: exported.fileURL))
+        defer { try? FileManager.default.removeItem(at: imported.folderURL) }
+        XCTAssertNotEqual(source.id, imported.id)
+        XCTAssertEqual(imported.layers, source.layers)
+        XCTAssertEqual(try Data(contentsOf: source.folderURL.appendingPathComponent(name)),
+                       try Data(contentsOf: imported.folderURL.appendingPathComponent(name)))
+    }
+
+    func testProjectImportRejectsMissingAndEscapingPhotoFiles() throws {
+        for file in ["missing.png", "../outside.png"] {
+            var project = WallpaperProject()
+            var layer = WallpaperLayer.makeDefault(kind: .photo)
+            layer.photo?.fileName = file
+            project.layers = [layer]
+            let zip = SimpleZip()
+            zip.add(name: "project.json", data: try JSONEncoder().encode(project))
+            if file.contains("..") { zip.add(name: "assets/" + file, data: Data([1, 2, 3])) }
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".tendmake")
+            defer { try? FileManager.default.removeItem(at: url) }
+            try zip.finalize().write(to: url)
+            XCTAssertNil(TendiesExporter.importProjectFile(from: url))
+        }
+    }
+
     func testStateVisibilityIsIndependent() {
         var layer = WallpaperLayer.makeDefault(kind: .photo)
         layer.showOnLocked = true; layer.showOnUnlocked = false; layer.showOnAOD = false
@@ -109,6 +156,42 @@ final class CoreTests: XCTestCase {
         XCTAssertFalse(layer.isVisible(in: .unlocked))
         layer.isVisible = false
         XCTAssertFalse(layer.isVisible(in: .locked))
+    }
+
+    @MainActor
+    func testStateExportsUseOwnWallpaperWithoutPreviewClock() async throws {
+        var project = WallpaperProject()
+        project.enableAOD = true
+        let cases: [(PreviewState, String, Int)] = [(.locked, "#FF0000", 0), (.unlocked, "#0000FF", 2), (.aod, "#00FF00", 1)]
+        for (state, color, _) in cases {
+            var layer = WallpaperLayer.makeDefault(kind: .gradient)
+            layer.gradient?.colorHexTop = color
+            layer.gradient?.colorHexBottom = color
+            layer.showOnLocked = state == .locked
+            layer.showOnUnlocked = state == .unlocked
+            layer.showOnAOD = state == .aod
+            project.layers.append(layer)
+        }
+        for (state, _, dominant) in cases {
+            let image = try XCTUnwrap(TendiesExporter.renderState(project: project, state: state,
+                size: CGSize(width: 80, height: 174)))
+            let cg = try XCTUnwrap(image.cgImage)
+            let bytes = try pixels(cg)
+            let reference = ((cg.height / 2) * cg.width + cg.width / 2) * 4
+            XCTAssertGreaterThan(bytes[reference + dominant], 0, "State must remain visible, including AOD")
+            for other in 0..<3 where other != dominant {
+                XCTAssertGreaterThan(bytes[reference + dominant], bytes[reference + other])
+            }
+            // A solid wallpaper must remain solid where the preview clock would be.
+            for y in 4..<(cg.height - 4) {
+                for x in 4..<(cg.width - 4) {
+                    for channel in 0..<3 {
+                        let offset = (y * cg.width + x) * 4 + channel
+                        XCTAssertLessThanOrEqual(abs(Int(bytes[offset]) - Int(bytes[reference + channel])), 2)
+                    }
+                }
+            }
+        }
     }
 
     private func pixels(_ image: CGImage) throws -> [UInt8] {

@@ -115,7 +115,7 @@ private struct AODDimming: ViewModifier {
     func body(content: Content) -> some View {
         content
             .saturation(active ? 0.15 : 1.0)
-            .brightness(active ? -0.55 : 0)
+            .overlay(Color.black.opacity(active ? 0.6 : 0))
     }
 }
 

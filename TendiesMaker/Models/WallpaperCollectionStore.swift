@@ -87,8 +87,9 @@ final class WallpaperCollectionStore: ObservableObject {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else { throw CollectionError.photoPermission }
         let url = wallpaper.imageURL(state)
+        guard FileManager.default.fileExists(atPath: url.path) else { throw MediaError.encoding }
         try await PHPhotoLibrary.shared().performChanges {
-            PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: url)
+            PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: url, options: nil)
         }
     }
 }

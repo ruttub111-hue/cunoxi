@@ -6,6 +6,7 @@ struct ProjectsListView: View {
     @State private var openedProject: WallpaperProject?
     @State private var showingImporter = false
     @State private var importError: String?
+    @State private var importing = false
 
     var body: some View {
         NavigationStack {
@@ -36,6 +37,9 @@ struct ProjectsListView: View {
             }
             .navigationDestination(item: $openedProject) { project in
                 EditorView(projectID: project.id, store: store)
+            }
+            .overlay {
+                if importing { ProgressView("Открываю проект…").padding(20).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20)) }
             }
             .fileImporter(
                 isPresented: $showingImporter,
@@ -147,13 +151,21 @@ struct ProjectsListView: View {
             importError = error.localizedDescription
         case .success(let url):
             let accessed = url.startAccessingSecurityScopedResource()
-            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-            guard let imported = TendiesExporter.importProjectFile(from: url) else {
-                importError = "Файл не похож на .tendmake, созданный этим приложением."
-                return
+            importing = true
+            DispatchQueue.global(qos: .userInitiated).async {
+                let imported = TendiesExporter.importProjectFile(from: url)
+                if accessed { url.stopAccessingSecurityScopedResource() }
+                DispatchQueue.main.async {
+                    importing = false
+                    guard let imported else {
+                        importError = "Проект повреждён, не поддерживается или в нём отсутствуют файлы слоёв."
+                        return
+                    }
+                    store.projects.insert(imported, at: 0)
+                    store.save()
+                    openedProject = imported
+                }
             }
-            store.projects.insert(imported, at: 0)
-            store.save()
         }
     }
 }
