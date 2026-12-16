@@ -217,21 +217,24 @@ struct LayerPropertiesPanel: View {
     // MARK: - Анимация (общая для любого типа слоя)
 
     private var animationControls: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        // Explicit lookup avoids the Binding.animation(_:) method with the same name.
+        let animationBinding: Binding<LayerAnimation> = $layer[dynamicMember: \.animation]
+
+        return VStack(alignment: .leading, spacing: 14) {
             Text("Анимация (всегда в цикле)")
                 .font(.subheadline.weight(.semibold))
 
-            Picker("Тип", selection: $layer.animation.type) {
-                ForEach(LayerAnimationType.allCases, id: \.self) { type in
+            Picker("Тип", selection: animationBinding.type) {
+                ForEach(LayerAnimationType.allCases, id: \.self) { (type: LayerAnimationType) in
                     Text(type.title).tag(type)
                 }
             }
 
             if layer.animation.type != .none {
-                GlassSlider(title: "Длительность", value: $layer.animation.duration, range: 0.1...3) {
+                GlassSlider(title: "Длительность", value: animationBinding.duration, range: 0.1...3) {
                     String(format: "%.1f с", $0)
                 }
-                GlassSlider(title: "Сила", value: $layer.animation.strength, range: 0...1) {
+                GlassSlider(title: "Сила", value: animationBinding.strength, range: 0...1) {
                     String(format: "%.2f", $0)
                 }
             }
