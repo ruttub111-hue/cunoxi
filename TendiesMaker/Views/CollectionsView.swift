@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CollectionsView: View {
     @EnvironmentObject private var collection: WallpaperCollectionStore
+    @EnvironmentObject private var lock: PasscodeLockController
     @State private var selected: SavedWallpaper?
     @State private var error: String?
     @State private var deleting: SavedWallpaper?
@@ -45,6 +46,13 @@ struct CollectionsView: View {
                 .alert("Коллекции", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
                     Button("ОК") { error = nil }
                 } message: { Text(error ?? "") }
+                .onChange(of: lock.locked) { _, locked in
+                    if locked {
+                        selected = nil
+                        deleting = nil
+                        error = nil
+                    }
+                }
         }
     }
 }

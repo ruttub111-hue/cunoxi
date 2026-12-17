@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// Вкладка «Пасскод»: предпросмотр экрана ввода кода с выбранным фото,
-/// настройка кадрирования круглыми крутилками и применение обоев через hotd0g.
+/// Вкладка «Пасскод»: предпросмотр экрана ввода кода приложения с выбранным
+/// фото, кадрирование круглыми крутилками и настройка кода блокировки TendiesMaker.
 struct PasscodeView: View {
     @EnvironmentObject private var settings: AppSettings
-    @StateObject private var engine = PasscodeApplyEngine()
+    @EnvironmentObject private var lock: PasscodeLockController
 
     @State private var photo: UIImage?
     @State private var picker = false
@@ -15,6 +15,14 @@ struct PasscodeView: View {
     @State private var offsetY = 0.0
     @State private var alertMessage: String?
 
+    @State private var codeLength = 6
+    @State private var code = ""
+    @State private var confirmCode = ""
+    @State private var currentCode = ""
+    @State private var saving = false
+    @State private var applyError: String?
+    @State private var disableError: String?
+
     var body: some View {
         NavigationStack {
             ZStack {
@@ -23,8 +31,8 @@ struct PasscodeView: View {
                     VStack(spacing: 24) {
                         previewSection
                         dialsSection
+                        codeSection
                         actionSection
-                        if !engine.lines.isEmpty { logSection }
                     }
                     .padding(20)
                     .padding(.bottom, 28)
@@ -41,7 +49,7 @@ struct PasscodeView: View {
                     photo = image
                     loadingPhoto = false
                     resetAdjustments()
-                    engine.reset()
+                    applyError = nil
                 }
             }
             .alert("Пасскод", isPresented: Binding(
@@ -52,6 +60,21 @@ struct PasscodeView: View {
             } message: {
                 Text(alertMessage ?? "")
             }
+            .onAppear {
+                codeLength = lock.codeLength
+            }
+            .onChange(of: lock.codeLength) { _, newValue in
+                codeLength = newValue
+                code = PasscodeCode.limited(code, length: newValue)
+                confirmCode = PasscodeCode.limited(confirmCode, length: newValue)
+            }
+            .onChange(of: lock.locked) { _, locked in
+                if locked {
+                    picker = false
+                    loadingPhoto = false
+                    alertMessage = nil
+                }
+            }
         }
     }
 
@@ -60,7 +83,7 @@ struct PasscodeView: View {
     private var previewSection: some View {
         PanelSection(title: "Экран пасскода") {
             PasscodePhonePreview(photo: photo, zoom: $zoom, angle: $angle,
-                                 offsetX: $offsetX, offsetY: $offsetY)
+                                 offsetX: $offsetX, offsetY: $offsetY, codeLength: codeLength)
                 .frame(maxWidth: 280)
                 .frame(maxWidth: .infinity)
                 .overlay {
@@ -80,6 +103,9 @@ struct PasscodeView: View {
             }
             .buttonStyle(.bordered)
             .disabled(loadingPhoto)
+            Text("Так будет выглядеть блокировка TendiesMaker при запуске и возврате в приложение. Системный экран ввода кода iPhone не изменяется.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -120,20 +146,71 @@ struct PasscodeView: View {
         }
     }
 
+    private var codeSection: some View {
+        PanelSection(title: "Код приложения") {
+            Picker("Длина кода", selection: $codeLength) {
+                Text("4 цифры").tag(4)
+                Text("6 цифр").tag(6)
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: codeLength) { _, newValue in
+                code = PasscodeCode.limited(code, length: newValue)
+                confirmCode = PasscodeCode.limited(confirmCode, length: newValue)
+                applyError = nil
+            }
+            codeField("Новый код", text: $code)
+            codeField("Повтори код", text: $confirmCode)
+            Text("Введено \(code.count) из \(codeLength) цифр. Код хранится только как SHA-256-хеш с солью.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if lock.enabled {
+                Divider().background(.white.opacity(0.12))
+                Text("Блокировка включена. Чтобы отключить её, введи текущий код (\(lock.codeLength) цифр).")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                currentCodeField
+                Button(role: .destructive) {
+                    disableLock()
+                } label: {
+                    Label("Отключить блокировку", systemImage: "lock.open")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.bordered)
+                .disabled(currentCode.isEmpty)
+                if let disableError {
+                    Text(disableError)
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                }
+            }
+        }
+    }
+
     private var actionSection: some View {
         PanelSection(title: "Применить") {
+            if lock.enabled {
+                Button {
+                    lock.lockNow()
+                } label: {
+                    Label("Запереть сейчас", systemImage: "lock.fill")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.bordered)
+            }
             Button {
                 apply()
             } label: {
                 HStack(spacing: 10) {
-                    if engine.running {
+                    if saving {
                         ProgressView().tint(.white)
                     } else {
                         Image(systemName: "lock.rotation")
                     }
-                    Text(engine.running ? "Применяю…" : "Применить")
+                    Text(saving ? "Сохраняю…" : "Применить")
                     Spacer()
-                    if engine.installed && !engine.running {
+                    if lock.enabled && !saving {
                         Image(systemName: "checkmark.circle.fill")
                     }
                 }
@@ -142,50 +219,54 @@ struct PasscodeView: View {
                 .padding(.vertical, 10)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(photo == nil || engine.running)
+            .disabled(saving)
 
-            Text("Фото отрисуется в разрешении экрана и будет добавлено в системную галерею обоев PosterBoard. Копия сохранится в «Фото» — если новые обои не появятся сразу, их можно поставить вручную.")
+            Text("Фото отрисуется в разрешении экрана и станет фоном экрана пасскода. Если фон уже сохранён, можно сменить только код. После применения приложение сразу попросит новый код.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
 
-            if let error = engine.errorMessage {
-                Text(error)
+            if let applyError {
+                Text(applyError)
                     .font(.footnote)
                     .foregroundStyle(.orange)
-            } else if engine.finished && engine.installed {
-                Text("Готово: файлы обоев записаны в хранилище PosterBoard и проверены. Открой галерею обоев и выбери новые.")
+            } else if lock.enabled && code.isEmpty {
+                Text("Блокировка включена. Экран пасскода появится при запуске, возврате из фона и по кнопке «Запереть сейчас».")
                     .font(.footnote)
                     .foregroundStyle(.green)
-            }
-
-            if engine.installed && !engine.running {
-                Button {
-                    openWallpaperSettings()
-                } label: {
-                    Label("Открыть настройки обоев", systemImage: "gearshape")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                }
-                .buttonStyle(.bordered)
             }
         }
     }
 
-    private var logSection: some View {
-        PanelSection(title: "Журнал") {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(engine.lines.enumerated()), id: \.offset) { item in
-                        Text(item.element)
-                            .font(.system(.caption, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.85))
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+    // MARK: - Поля кода
+
+    private func codeField(_ title: String, text: Binding<String>) -> some View {
+        SecureField(title, text: text)
+            .keyboardType(.numberPad)
+            .textContentType(.oneTimeCode)
+            .padding(12)
+            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+            .onChange(of: text.wrappedValue) { _, newValue in
+                let filtered = PasscodeCode.limited(newValue, length: codeLength)
+                if filtered != newValue {
+                    text.wrappedValue = filtered
                 }
+                applyError = nil
             }
-            .frame(maxHeight: 190)
-        }
+    }
+
+    private var currentCodeField: some View {
+        SecureField("Текущий код", text: $currentCode)
+            .keyboardType(.numberPad)
+            .textContentType(.oneTimeCode)
+            .padding(12)
+            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+            .onChange(of: currentCode) { _, newValue in
+                let filtered = PasscodeCode.limited(newValue, length: lock.codeLength)
+                if filtered != newValue {
+                    currentCode = filtered
+                }
+                disableError = nil
+            }
     }
 
     // MARK: - Действия
@@ -198,28 +279,85 @@ struct PasscodeView: View {
     }
 
     private func apply() {
-        guard let photo, !engine.running else { return }
-        engine.apply(photo: photo, zoom: zoom, angle: angle, offsetX: offsetX, offsetY: offsetY)
+        guard !saving else { return }
+        applyError = nil
+        disableError = nil
+        guard PasscodeCode.isValid(code, length: codeLength) else {
+            applyError = "Введи код из \(codeLength) цифр (только цифры 0–9)."
+            return
+        }
+        guard code == confirmCode else {
+            applyError = "Коды не совпадают."
+            return
+        }
+        let newCode = code
+        let length = codeLength
+
+        if let photo {
+            saving = true
+            let target = PasscodeRenderer.wallpaperSize()
+            let z = zoom
+            let a = angle
+            let x = offsetX
+            let y = offsetY
+            DispatchQueue.global(qos: .userInitiated).async {
+                let rendered = PasscodeRenderer.render(photo: photo, zoom: z, angle: a,
+                                                       offsetX: x, offsetY: y, targetSize: target)
+                DispatchQueue.main.async {
+                    saving = false
+                    guard let rendered else {
+                        applyError = "Не удалось отрисовать фото. Попробуй другое."
+                        return
+                    }
+                    if lock.apply(code: newCode, length: length, background: rendered) {
+                        finishApply()
+                    } else {
+                        applyError = "Не удалось сохранить фон. Проверь свободное место и попробуй ещё раз."
+                    }
+                }
+            }
+        } else if lock.background != nil {
+            if lock.changeCode(newCode, length: length) {
+                finishApply()
+            } else {
+                applyError = "Не удалось сохранить код."
+            }
+        } else {
+            applyError = "Выбери фото для фона экрана пасскода."
+        }
     }
 
-    private func openWallpaperSettings() {
-        // Недокументированный маршрут, тот же приём, что и в «Коллекциях»:
-        // успешное открытие не гарантирует, что показан именно раздел «Обои».
-        guard let url = URL(string: "App-prefs:root=Wallpaper") else { return }
-        UIApplication.shared.open(url, options: [:]) { opened in
-            if !opened { alertMessage = "Открой Настройки → Обои → Добавить новые обои." }
+    private func finishApply() {
+        code = ""
+        confirmCode = ""
+        currentCode = ""
+        disableError = nil
+        lock.lockNow()
+    }
+
+    private func disableLock() {
+        disableError = nil
+        guard lock.disable(currentCode: currentCode) else {
+            disableError = "Неверный текущий код."
+            currentCode = ""
+            return
         }
+        currentCode = ""
+        code = ""
+        confirmCode = ""
+        alertMessage = "Блокировка отключена. Экран пасскода больше не появится."
     }
 }
 
-/// Миниатюра экрана ввода кода с фото на фоне. Содержимое (часы, точки, клавиатура)
-/// — только предпросмотр, поэтому по нему не нужно попадать пальцем.
+/// Миниатюра экрана ввода кода приложения с фото на фоне. Содержимое (часы,
+/// точки, клавиатура) — только предпросмотр, поэтому по нему не нужно попадать пальцем.
 struct PasscodePhonePreview: View {
     let photo: UIImage?
     @Binding var zoom: Double
     @Binding var angle: Double
     @Binding var offsetX: Double
     @Binding var offsetY: Double
+    var codeLength: Int = 6
 
     @State private var dragStart: CGSize?
     @State private var zoomStart: Double?
@@ -253,11 +391,10 @@ struct PasscodePhonePreview: View {
                         .scaleEffect(max(0.2, zoom))
                         .rotationEffect(.degrees(angle))
                         .offset(x: CGFloat(offsetX) * w, y: CGFloat(offsetY) * h)
-                        .blur(radius: 1.2)
                 } else {
                     placeholder(w: w)
                 }
-                Color.black.opacity(photo == nil ? 0 : 0.3)
+                Color.black.opacity(photo == nil ? 0 : 0.34)
                 chrome(w: w, h: h)
             }
             .frame(width: w, height: h)
@@ -336,25 +473,16 @@ struct PasscodePhonePreview: View {
                 .padding(.horizontal, w * 0.06)
 
             Spacer(minLength: h * 0.04)
-            HStack(spacing: w * 0.048) {
-                ForEach(0..<6, id: \.self) { _ in
+            HStack(spacing: w * 0.045) {
+                ForEach(0..<max(1, codeLength), id: \.self) { _ in
                     Circle()
                         .stroke(.white.opacity(0.85), lineWidth: max(1.2, w * 0.006))
-                        .frame(width: w * 0.04, height: w * 0.04)
+                        .frame(width: w * 0.042, height: w * 0.042)
                 }
             }
-            Spacer().frame(height: h * 0.034)
+            Spacer().frame(height: h * 0.028)
             keypad(w: w)
-            Spacer().frame(height: h * 0.024)
-            HStack {
-                Text("Экстренный вызов")
-                Spacer()
-                Text("Отмена")
-            }
-            .font(.system(size: w * 0.044, weight: .medium))
-            .foregroundStyle(.white.opacity(0.92))
-            .padding(.horizontal, w * 0.1)
-            Spacer().frame(height: h * 0.034)
+            Spacer().frame(height: h * 0.03)
         }
     }
 

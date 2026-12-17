@@ -1,35 +1,49 @@
-# Handoff v3
+# Handoff v4
 
-Текущий запрос: добавить вкладку «Пасскод» — предпросмотр экрана ввода кода с выбранным
-фото, настройка фото круглыми крутилками и кнопка «Применить», которая ставит обои
-пасскода из фото через sandbox-escape hotd0g (https://github.com/lostfnm/hotd0g).
+Текущий запрос: вкладка «Пасскод» с предпросмотром экрана ввода кода, фото и
+круглыми крутилками; «Применить» должно давать кастомный пасскод, а не обои
+PosterBoard. Вариант v3 (hotd0g + PosterBoard) отклонён пользователем и удалён.
+
+Ограничение: на обычном iOS из приложения нельзя заменить системный экран кода
+или изменить системный пасскод; для этого нужен джейлбрейк и твик/инъекция в
+SpringBoard. Реализована собственная блокировка TendiesMaker (кастомный экран
+ввода кода приложения на выбранном фото).
 
 Что сделано:
-- `Views/PasscodeView.swift` — вкладка: превью экрана пасскода (часы, дата, шесть точек,
-  клавиатура), выбор фото через `PhotoPicker`, жесты на превью, журнал и статус.
-- `Views/PasscodeDial.swift` — круглая крутилка (дуга 270°, перетаскивание бегунка,
-  сброс двойным касанием, VoiceOver adjustable).
-- `Utils/PasscodeRenderer.swift` — отрисовка фото в разрешении экрана с теми же
-  преобразованиями, что в превью.
-- `Utils/PasscodePosterBuilder.swift` — сборка дескриптора PosterBoard по шаблону
-  VideoCAML из Pocket Poster (со случайным id).
-- `Utils/Hotd0gBridge.swift` — установщик (поиск хранилища PosterBoard, grant, запись,
-  проверка размеров, открытие PosterBoard) и `PasscodeApplyEngine` (фоновая работа,
-  сохранение копии в «Фото»).
-- `Hotd0g/Hotd0gShim.{h,m}` — shim hotd0g (GPL-3.0) с добавленными `hd_mkdir`, `hd_write`,
-  `hd_delete`, `hd_open_posterboard` и dlsym-резолвом sandbox-символов.
-- `TendiesMaker/TendiesMaker-Bridging-Header.h`, изменения в `project.yml`
-  (`SWIFT_OBJC_BRIDGING_HEADER`, `FileProvider.framework`, версия 1.1.0 / сборка 3),
-  новая вкладка в `Views/AppRootView.swift`, 2 новых XCTest в `TendiesMakerTests/CoreTests.swift`
-  (всего 14), документация в `UPDATE-v3.txt` и `README.md`.
+- `Models/PasscodeLockStore.swift` — `PasscodeCode` (цифры 0–9, длина 4/6, соль,
+  SHA-256) и хранилище: хеш в UserDefaults, фон в Application Support/Passcode.
+- `Models/PasscodeLockController.swift` — `ObservableObject` состояния блокировки
+  (enabled, codeLength, locked, background), применение, блокировка из фона,
+  разблокировка, отключение только по текущему коду.
+- `Views/PasscodeLockScreen.swift` — полноэкранный экран блокировки: фон, часы/дата,
+  точки, клавиатура, ошибка с покачиванием, LocalAuthentication
+  (`.deviceOwnerAuthentication`).
+- `Views/PasscodeView.swift` — вкладка: превью, выбор фото, крутилки, жесты,
+  выбор 4/6 цифр, новый код + подтверждение, «Применить», «Запереть сейчас»,
+  отключение по текущему коду; явно указано, что системный экран не меняется.
+- `Views/AppRootView.swift` — контроллер блокировки в окружении, оверлей
+  `PasscodeLockScreen`, запирание при уходе в фон, refresh при возврате,
+  отключение касаний/доступности под оверлеем.
+- `Views/SettingsView.swift`, `ProjectsListView.swift`, `EditorView.swift`,
+  `CollectionsView.swift`, `PasscodeView.swift` — при блокировке закрываются
+  открытые листы/покрытия/импортёры/диалоги/алерты, чтобы модальное окно не
+  оказалось поверх экрана блокировки.
+- `project.yml` — LocalAuthentication.framework, NSFaceIDUsageDescription,
+  версия 1.2.0 / 4, удалены FileProvider.framework, бриджинг и Objective-C.
+- `TendiesMakerTests/CoreTests.swift` — 16 XCTest (удалён тест PosterBoard,
+  добавлены 3 теста кода/хранилища/контроллера, тест рендера сохранён).
+- Удалены `Hotd0g/`, бриджинг-заголовок, `Hotd0gBridge.swift`,
+  `PasscodePosterBuilder.swift`, `UPDATE-v3.txt`.
+- Документация: `README.md`, `UPDATE-v4.txt`, этот файл.
 
-Подробности, ограничения и результаты локальных проверок — в `UPDATE-v3.txt`.
-Код не компилировался (на машине нет Xcode/clang), XCTest не запускались, на iPhone
-ничего не проверялось. Запись в PosterBoard и появление обоев в системной галерее —
-непроверенная часть.
+Проверено локально только: tree-sitter-swift 35 файлов — 0 ошибок разбора;
+3 YAML разобраны; проверки project.yml, удалённых символов, 16 тестов и закрытия
+модальных окон; `scripts/check-resources.py` — код 0. Компиляции, проверки типов,
+XCTest и запуска на устройстве НЕ было (Windows без Xcode/swift/clang).
 
-Следующий проверяемый шаг: workflow tendies-maker-unsigned на новом commit; посмотреть
-сборку симулятора и устройства (Objective-C shim + Swift), результаты 14 тестов и
-`build/test-ios.log` / `.xcresult`. Затем на iPhone: выбор фото, крутилки/жесты,
-«Применить», журнал и наличие новых обоев в галерее PosterBoard.
-Не заявлять, что установка в PosterBoard или совместимость .tendies проверены.
+Следующий проверяемый шаг: Codemagic `tendies-maker-unsigned` на новом commit;
+проверить сборку, 16 XCTest и `build/test-ios.log`/`.xcresult`. Затем на
+симуляторе/iPhone: фото, крутилки/жесты, код 4/6, «Применить», экран блокировки,
+разблокировка кодом и устройством, неверный код, возврат из фона с открытым листом,
+«Запереть сейчас», отключение по коду.
+Не заявлять, что системный пасскод iPhone изменён или что сборка/тесты/устройство проверены.

@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct ProjectsListView: View {
     @ObservedObject var store: ProjectsStore
+    @EnvironmentObject private var lock: PasscodeLockController
     @State private var openedProject: WallpaperProject?
     @State private var showingImporter = false
     @State private var importError: String?
@@ -50,6 +51,12 @@ struct ProjectsListView: View {
                 Button("Ок") { importError = nil }
             } message: {
                 Text(importError ?? "")
+            }
+            .onChange(of: lock.locked) { _, locked in
+                if locked {
+                    showingImporter = false
+                    importError = nil
+                }
             }
         }
     }

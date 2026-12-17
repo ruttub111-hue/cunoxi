@@ -194,56 +194,105 @@ final class CoreTests: XCTestCase {
         }
     }
 
-    func testPasscodePosterDescriptorIsSelfConsistent() throws {
-        let pixels = CGSize(width: 1179, height: 2556)
-        let jpeg = Data([0xFF, 0xD8, 0xFF, 0xD9])
-        let poster = try XCTUnwrap(PasscodePosterBuilder.make(jpegData: jpeg, pixelSize: pixels))
-        let byPath = Dictionary(uniqueKeysWithValues: poster.files.map { ($0.path, $0.data) })
-        let contents = "versions/1/contents"
-        let wallpaperDir = contents + "/" + PasscodePosterBuilder.wallpaperName
-        let backgroundDir = wallpaperDir + "/" + PasscodePosterBuilder.backgroundCA
-        let floatingDir = wallpaperDir + "/" + PasscodePosterBuilder.floatingCA
+    func testPasscodeCodeHashingAndValidation() {
+        XCTAssertTrue(PasscodeCode.isValid("1234", length: 4))
+        XCTAssertTrue(PasscodeCode.isValid("012345", length: 6))
+        XCTAssertFalse(PasscodeCode.isValid("12345", length: 4))
+        XCTAssertFalse(PasscodeCode.isValid("123456", length: 4))
+        XCTAssertFalse(PasscodeCode.isValid("12a4", length: 4))
+        XCTAssertFalse(PasscodeCode.isValid("١٢٣٤", length: 4))
+        XCTAssertFalse(PasscodeCode.isValid("", length: 4))
+        XCTAssertEqual(PasscodeCode.limited("12-34 567", length: 4), "1234")
+        XCTAssertEqual(PasscodeCode.limited("123456", length: 6), "123456")
 
-        XCTAssertEqual(String(data: try XCTUnwrap(byPath["com.apple.posterkit.provider.descriptor.identifier"]), encoding: .utf8), String(poster.posterID))
-        XCTAssertEqual(String(data: try XCTUnwrap(byPath["com.apple.posterkit.role.identifier"]), encoding: .utf8), "PRPosterRoleLockScreen")
-        XCTAssertNotNil(byPath["providerInfo.plist"])
-        XCTAssertEqual(byPath[backgroundDir + "/assets/0.jpg"], jpeg)
+        let salt = "salt"
+        let hash = PasscodeCode.hash(code: "1234", salt: salt, length: 4)
+        XCTAssertEqual(hash.count, 64)
+        XCTAssertNotEqual(hash, "1234")
+        XCTAssertNotEqual(hash, PasscodeCode.hash(code: "1234", salt: "other", length: 4))
+        XCTAssertNotEqual(hash, PasscodeCode.hash(code: "1234", salt: salt, length: 6))
+        XCTAssertTrue(PasscodeCode.verify(code: "1234", salt: salt, expectedHash: hash, length: 4))
+        XCTAssertFalse(PasscodeCode.verify(code: "1235", salt: salt, expectedHash: hash, length: 4))
+        XCTAssertFalse(PasscodeCode.verify(code: "1234", salt: salt, expectedHash: hash, length: 6))
+    }
 
-        let wallpaperData = try XCTUnwrap(byPath[wallpaperDir + "/Wallpaper.plist"])
-        let wallpaper = try XCTUnwrap(try PropertyListSerialization.propertyList(from: wallpaperData, options: [], format: nil) as? [String: Any])
-        XCTAssertEqual(wallpaper["identifier"] as? Int, poster.posterID)
-        XCTAssertEqual(wallpaper["logicalScreenClass"] as? String, PasscodePosterBuilder.templateScreen)
-        let assets = try XCTUnwrap(wallpaper["assets"] as? [String: Any])
-        let lockAndHome = try XCTUnwrap(assets["lockAndHome"] as? [String: Any])
-        let entry = try XCTUnwrap(lockAndHome["default"] as? [String: Any])
-        XCTAssertEqual(entry["identifier"] as? Int, poster.posterID)
-        XCTAssertEqual(entry["backgroundAnimationFileName"] as? String, PasscodePosterBuilder.backgroundCA)
-        XCTAssertEqual(entry["floatingAnimationFileNameKey"] as? String, PasscodePosterBuilder.floatingCA)
+    func testPasscodeLockStoreSavesVerifiesAndDisables() throws {
+        let suite = "PasscodeLockStoreTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("passcode-tests-" + UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
 
-        let infoData = try XCTUnwrap(byPath[contents + "/com.apple.posterkit.provider.contents.userInfo"])
-        let info = try XCTUnwrap(try PropertyListSerialization.propertyList(from: infoData, options: [], format: nil) as? [String: Any])
-        XCTAssertEqual(info["wallpaperRepresentingFileName"] as? String, PasscodePosterBuilder.wallpaperName)
-        XCTAssertEqual(info["wallpaperRepresentingIdentifier"] as? Int, poster.posterID)
+        let store = PasscodeLockStore(defaults: defaults, directory: directory)
+        XCTAssertFalse(store.isEnabled)
+        XCTAssertEqual(store.codeLength, 6)
+        XCTAssertFalse(store.verify("123456"))
+        XCTAssertFalse(store.setCode("12ab", length: 4))
+        XCTAssertFalse(store.isEnabled)
 
-        let indexData = try XCTUnwrap(byPath[backgroundDir + "/index.xml"])
-        let index = try XCTUnwrap(try PropertyListSerialization.propertyList(from: indexData, options: [], format: nil) as? [String: Any])
-        XCTAssertEqual((index["documentWidth"] as? NSNumber)?.intValue, 1179)
-        XCTAssertEqual((index["documentHeight"] as? NSNumber)?.intValue, 2556)
-        XCTAssertEqual(index["rootDocument"] as? String, "main.caml")
-
-        let caml = try XCTUnwrap(String(data: try XCTUnwrap(byPath[backgroundDir + "/main.caml"]), encoding: .utf8))
-        XCTAssertTrue(caml.contains("src=\"assets/0.jpg\""))
-        XCTAssertTrue(caml.contains("bounds=\"0 0 1179 2556\""))
-        XCTAssertNotNil(byPath[floatingDir + "/index.xml"])
-        XCTAssertNotNil(byPath[floatingDir + "/main.caml"])
-
-        let floatingIndexData = try XCTUnwrap(byPath[floatingDir + "/index.xml"])
-        XCTAssertNoThrow(try PropertyListSerialization.propertyList(from: floatingIndexData, options: [], format: nil))
-        for file in poster.files {
-            XCTAssertFalse(file.path.hasPrefix("/"))
-            XCTAssertFalse(file.path.contains(".."))
-            XCTAssertFalse(file.data.isEmpty)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let background = UIGraphicsImageRenderer(size: CGSize(width: 90, height: 195), format: format).image { context in
+            UIColor.purple.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 90, height: 195))
         }
+        XCTAssertTrue(store.apply(code: "482915", length: 6, renderedBackground: background))
+        XCTAssertTrue(store.isEnabled)
+        XCTAssertEqual(store.codeLength, 6)
+        XCTAssertTrue(store.verify("482915"))
+        XCTAssertFalse(store.verify("482916"))
+        XCTAssertFalse(store.verify("48291"))
+        XCTAssertNotNil(store.loadBackground())
+        XCTAssertNotEqual(defaults.string(forKey: "passcode.hash"), "482915")
+        XCTAssertNil(defaults.string(forKey: "passcode.code"))
+
+        let reopened = PasscodeLockStore(defaults: defaults, directory: directory)
+        XCTAssertTrue(reopened.isEnabled)
+        XCTAssertTrue(reopened.verify("482915"))
+        XCTAssertNotNil(reopened.loadBackground())
+
+        reopened.disable()
+        XCTAssertFalse(reopened.isEnabled)
+        XCTAssertFalse(reopened.verify("482915"))
+        XCTAssertNil(reopened.loadBackground())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.backgroundURL.path))
+        XCTAssertFalse(PasscodeLockStore(defaults: defaults, directory: directory).isEnabled)
+    }
+
+    func testPasscodeLockControllerLocksUnlocksAndRequiresCodeToDisable() throws {
+        let suite = "PasscodeLockControllerTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("passcode-controller-tests-" + UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let store = PasscodeLockStore(defaults: defaults, directory: directory)
+        XCTAssertTrue(store.setCode("2468", length: 4))
+        let controller = PasscodeLockController(store: store)
+        XCTAssertTrue(controller.enabled)
+        XCTAssertTrue(controller.locked)
+        XCTAssertEqual(controller.codeLength, 4)
+        XCTAssertTrue(controller.verify("2468"))
+        XCTAssertFalse(controller.verify("2469"))
+
+        XCTAssertFalse(controller.disable(currentCode: "0000"))
+        XCTAssertTrue(controller.enabled)
+        XCTAssertTrue(controller.locked)
+
+        controller.unlock()
+        XCTAssertFalse(controller.locked)
+        controller.lockWhenBackgrounded()
+        XCTAssertTrue(controller.locked)
+        controller.lockNow()
+        XCTAssertTrue(controller.locked)
+
+        XCTAssertTrue(controller.disable(currentCode: "2468"))
+        XCTAssertFalse(controller.enabled)
+        XCTAssertFalse(controller.locked)
+        controller.lockWhenBackgrounded()
+        XCTAssertFalse(controller.locked)
     }
 
     func testPasscodeRendererProducesRequestedPixelSize() throws {

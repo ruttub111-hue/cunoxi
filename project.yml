@@ -19,7 +19,7 @@ targets:
       - path: TendiesMaker/Resources/GhostReference.jpg
         buildPhase: resources
     dependencies:
-      - sdk: FileProvider.framework
+      - sdk: LocalAuthentication.framework
     info:
       path: TendiesMaker/Info.plist
       properties:
@@ -27,18 +27,17 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        NSPhotoLibraryUsageDescription: "Нужен доступ к фото, чтобы выбрать картинку для обоев."
+        NSPhotoLibraryUsageDescription: "Нужен доступ к фото, чтобы выбрать картинку для обоев или фон экрана пасскода."
         NSPhotoLibraryAddUsageDescription: "Нужен доступ, чтобы сохранить готовые обои Tendies в галерею."
         NSMotionUsageDescription: "Наклон и встряхивание телефона двигают питомца."
+        NSFaceIDUsageDescription: "Face ID или код iPhone нужны, чтобы разблокировать TendiesMaker, если забыт код приложения."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tendiesmaker.app
-        MARKETING_VERSION: "1.1.0"
-        CURRENT_PROJECT_VERSION: "3"
+        MARKETING_VERSION: "1.2.0"
+        CURRENT_PROJECT_VERSION: "4"
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
-        SWIFT_OBJC_BRIDGING_HEADER: "TendiesMaker/TendiesMaker-Bridging-Header.h"
-        CLANG_ENABLE_OBJC_ARC: "YES"
         CODE_SIGN_STYLE: Manual
         CODE_SIGNING_REQUIRED: "NO"
         CODE_SIGNING_ALLOWED: "NO"
