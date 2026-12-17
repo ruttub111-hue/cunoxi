@@ -16,6 +16,8 @@ struct AppRootView: View {
                 .tabItem { Label("Обои", systemImage: "photo.stack.fill") }.tag(1)
             CollectionsView()
                 .tabItem { Label("Коллекции", systemImage: "square.grid.3x3.fill") }.tag(2)
+            PasscodeView()
+                .tabItem { Label("Пасскод", systemImage: "lock.fill") }.tag(3)
         }
         .tint(settings.accent)
         .environment(\.locale, Locale(identifier: "ru_RU"))

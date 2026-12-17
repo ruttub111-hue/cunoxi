@@ -1,0 +1,67 @@
+# Изменения версии 3 — вкладка «Пасскод»
+
+## Что добавлено
+
+- Четвёртая вкладка «Пасскод» (`TendiesMaker/Views/AppRootView.swift`): предпросмотр
+  экрана ввода кода (часы, дата, шесть точек, цифровая клавиатура) с выбранным фото.
+- Фото выбирается существующим `PhotoPicker`; кадрирование:
+  - четыре круглые крутилки (`Views/PasscodeDial.swift`): размер ×1.00…×3.00,
+    поворот −180°…+180°, сдвиг по горизонтали и вертикали −50%…+50%;
+    двойное касание по кружку сбрасывает его;
+  - жесты на превью: перетаскивание, щипок, поворот.
+- Кнопка «Применить»:
+  1. фото отрисовывается в пиксельном разрешении экрана (`Utils/PasscodeRenderer.swift`)
+     с теми же преобразованиями, что и в превью;
+  2. PNG/JPEG-копия сохраняется в `Documents/Passcode` и добавляется в «Фото»
+     (запрос `.addOnly`);
+  3. JPEG упаковывается в дескриптор PosterBoard (`Utils/PasscodePosterBuilder.swift`:
+     `providerInfo.plist`, userInfo, `Wallpaper.plist`, два CA-слоя, `assets/0.jpg`);
+  4. через hotd0g (`Hotd0g/Hotd0gShim.m`, `Utils/Hotd0gBridge.swift`) приложение
+     подключается к `com.apple.siri.VoiceShortcuts.xpc`, получает read-write
+     sandbox-extension на `/private/var/mobile/Containers` (PhotosFileProvider traversal),
+     находит контейнер PosterBoard
+     (`PRBPosterExtensionDataStore/<версия>/Extensions/com.apple.WallpaperKit.CollectionsPoster/descriptors`),
+     записывает туда папку обоев, проверяет размер каждого файла через `hd_status`
+     и пытается открыть PosterBoard.
+- Журнал шагов и статус выполнения в интерфейсе.
+
+## Что изменено в hotd0g shim (GPL-3.0, github.com/lostfnm/hotd0g)
+
+- Добавлены `hd_mkdir` (рекурсивный, не трогает недоступных предков), `hd_write`
+  (open/write/fsync), `hd_delete`, `hd_open_posterboard` (`LSApplicationWorkspace`
+  через `objc_msgSend`).
+- `sandbox_extension_consume` / `sandbox_extension_release` резолвятся через `dlsym`,
+  чтобы один и тот же объект собирался для симулятора и устройства.
+- `TendiesMaker/Hotd0g` и bridging header подключены в `project.yml`
+  (`SWIFT_OBJC_BRIDGING_HEADER`, зависимость `FileProvider.framework`).
+- Версия приложения поднята до 1.1.0 (сборка 3). Новых прав доступа в Info.plist
+  не потребовалось: используется уже описанный `NSPhotoLibraryAddUsageDescription`.
+
+## Ограничения и честные оговорки
+
+- На Windows нет `swift`, `swiftc`, `clang`, `xcodebuild` и `xcodegen`: Swift-код не
+  компилировался и не проверялся типизатором, Objective-C часть не компилировалась.
+  Проверены только синтаксис Swift (tree-sitter-swift), YAML, совпадение шаблонов
+  `floatingIndex`/`floatingCaml` с ресурсами Pocket Poster и баланс скобок в shim.
+- Запись в PosterBoard, выдача sandbox-extension и появление обоев в системной
+  галерее на устройстве не проверялись. Работоспособность зависит от уязвимости
+  hotd0g на конкретной версии iOS, наличия iCloud Drive (carrier bookmark) и версии
+  хранилища `PRBPosterExtensionDataStore`. Если установка не удалась, отрисованная
+  копия остаётся в «Фото» (при выданном разрешении) и в `Documents/Passcode`.
+- Формат дескриптора повторяет шаблон Pocket Poster (VideoCAML, логический класс
+  экрана iPad `810w-1080h@2x~ipad`), а не проверенный на устройстве iPhone-дескриптор.
+- Обновление уже открытой галереи не гарантируется: PosterBoard может показать новые
+  обои только после повторного открытия или перезапуска.
+- hotd0g распространяется под GPL-3.0; при распространении сборки с `Hotd0gShim.m`
+  действуют условия GPL-3.0.
+- Оригинальный read-only shim не умел писать: `hd_write`/`hd_mkdir` добавлены нами и
+  на устройстве не проверялись.
+
+## Проверки
+
+- `verify_v3.py`: 34 Swift-файла разобраны tree-sitter-swift без ошибок; `project.yml`,
+  `codemagic.yaml`, `.github/workflows/build.yml` — валидный YAML; строковые шаблоны
+  совпадают с эталонными файлами Pocket Poster; символы shim/заголовка на месте.
+- Добавлены 2 XCTest (всего 14): `testPasscodePosterDescriptorIsSelfConsistent`,
+  `testPasscodeRendererProducesRequestedPixelSize`. Здесь они не запускались;
+  их выполнит Codemagic (`scripts/test-ios.sh`).

@@ -194,6 +194,75 @@ final class CoreTests: XCTestCase {
         }
     }
 
+    func testPasscodePosterDescriptorIsSelfConsistent() throws {
+        let pixels = CGSize(width: 1179, height: 2556)
+        let jpeg = Data([0xFF, 0xD8, 0xFF, 0xD9])
+        let poster = try XCTUnwrap(PasscodePosterBuilder.make(jpegData: jpeg, pixelSize: pixels))
+        let byPath = Dictionary(uniqueKeysWithValues: poster.files.map { ($0.path, $0.data) })
+        let contents = "versions/1/contents"
+        let wallpaperDir = contents + "/" + PasscodePosterBuilder.wallpaperName
+        let backgroundDir = wallpaperDir + "/" + PasscodePosterBuilder.backgroundCA
+        let floatingDir = wallpaperDir + "/" + PasscodePosterBuilder.floatingCA
+
+        XCTAssertEqual(String(data: try XCTUnwrap(byPath["com.apple.posterkit.provider.descriptor.identifier"]), encoding: .utf8), String(poster.posterID))
+        XCTAssertEqual(String(data: try XCTUnwrap(byPath["com.apple.posterkit.role.identifier"]), encoding: .utf8), "PRPosterRoleLockScreen")
+        XCTAssertNotNil(byPath["providerInfo.plist"])
+        XCTAssertEqual(byPath[backgroundDir + "/assets/0.jpg"], jpeg)
+
+        let wallpaperData = try XCTUnwrap(byPath[wallpaperDir + "/Wallpaper.plist"])
+        let wallpaper = try XCTUnwrap(try PropertyListSerialization.propertyList(from: wallpaperData, options: [], format: nil) as? [String: Any])
+        XCTAssertEqual(wallpaper["identifier"] as? Int, poster.posterID)
+        XCTAssertEqual(wallpaper["logicalScreenClass"] as? String, PasscodePosterBuilder.templateScreen)
+        let assets = try XCTUnwrap(wallpaper["assets"] as? [String: Any])
+        let lockAndHome = try XCTUnwrap(assets["lockAndHome"] as? [String: Any])
+        let entry = try XCTUnwrap(lockAndHome["default"] as? [String: Any])
+        XCTAssertEqual(entry["identifier"] as? Int, poster.posterID)
+        XCTAssertEqual(entry["backgroundAnimationFileName"] as? String, PasscodePosterBuilder.backgroundCA)
+        XCTAssertEqual(entry["floatingAnimationFileNameKey"] as? String, PasscodePosterBuilder.floatingCA)
+
+        let infoData = try XCTUnwrap(byPath[contents + "/com.apple.posterkit.provider.contents.userInfo"])
+        let info = try XCTUnwrap(try PropertyListSerialization.propertyList(from: infoData, options: [], format: nil) as? [String: Any])
+        XCTAssertEqual(info["wallpaperRepresentingFileName"] as? String, PasscodePosterBuilder.wallpaperName)
+        XCTAssertEqual(info["wallpaperRepresentingIdentifier"] as? Int, poster.posterID)
+
+        let indexData = try XCTUnwrap(byPath[backgroundDir + "/index.xml"])
+        let index = try XCTUnwrap(try PropertyListSerialization.propertyList(from: indexData, options: [], format: nil) as? [String: Any])
+        XCTAssertEqual((index["documentWidth"] as? NSNumber)?.intValue, 1179)
+        XCTAssertEqual((index["documentHeight"] as? NSNumber)?.intValue, 2556)
+        XCTAssertEqual(index["rootDocument"] as? String, "main.caml")
+
+        let caml = try XCTUnwrap(String(data: try XCTUnwrap(byPath[backgroundDir + "/main.caml"]), encoding: .utf8))
+        XCTAssertTrue(caml.contains("src=\"assets/0.jpg\""))
+        XCTAssertTrue(caml.contains("bounds=\"0 0 1179 2556\""))
+        XCTAssertNotNil(byPath[floatingDir + "/index.xml"])
+        XCTAssertNotNil(byPath[floatingDir + "/main.caml"])
+
+        let floatingIndexData = try XCTUnwrap(byPath[floatingDir + "/index.xml"])
+        XCTAssertNoThrow(try PropertyListSerialization.propertyList(from: floatingIndexData, options: [], format: nil))
+        for file in poster.files {
+            XCTAssertFalse(file.path.hasPrefix("/"))
+            XCTAssertFalse(file.path.contains(".."))
+            XCTAssertFalse(file.data.isEmpty)
+        }
+    }
+
+    func testPasscodeRendererProducesRequestedPixelSize() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let source = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 300), format: format).image { context in
+            UIColor.red.setFill(); context.fill(CGRect(x: 0, y: 0, width: 200, height: 300))
+            UIColor.blue.setFill(); context.fill(CGRect(x: 200, y: 0, width: 200, height: 300))
+        }
+        let target = CGSize(width: 180, height: 390)
+        let rendered = try XCTUnwrap(PasscodeRenderer.render(photo: source, zoom: 1, angle: 0,
+                                                             offsetX: 0, offsetY: 0, targetSize: target))
+        let cg = try XCTUnwrap(rendered.cgImage)
+        XCTAssertEqual(cg.width, 180)
+        XCTAssertEqual(cg.height, 390)
+        XCTAssertNil(PasscodeRenderer.render(photo: source, zoom: 1, angle: 0, offsetX: 0, offsetY: 0,
+                                             targetSize: .zero))
+    }
+
     private func pixels(_ image: CGImage) throws -> [UInt8] {
         var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
         let ok = bytes.withUnsafeMutableBytes { raw -> Bool in
