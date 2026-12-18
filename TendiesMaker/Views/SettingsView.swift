@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @ObservedObject var store: ProjectsStore
     @EnvironmentObject private var collection: WallpaperCollectionStore
-    @EnvironmentObject private var lock: PasscodeLockController
     @State private var importing = false
     @State private var error: String?
     var body: some View {
@@ -49,9 +48,6 @@ struct SettingsView: View {
             .alert("Импорт", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
                 Button("ОК") { error = nil }
             } message: { Text(error ?? "") }
-            .onChange(of: lock.locked) { _, locked in
-                if locked { importing = false }
-            }
         }
     }
 
@@ -67,7 +63,6 @@ struct SettingsView: View {
 
 struct AppearanceSettingsView: View {
     @EnvironmentObject private var settings: AppSettings
-    @EnvironmentObject private var lock: PasscodeLockController
     @State private var pickPhoto = false
     @State private var pickVideo = false
     @State private var draw = false
@@ -152,13 +147,6 @@ struct AppearanceSettingsView: View {
         .alert("Не удалось изменить фон", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("ОК") { error = nil }
         } message: { Text(error ?? "") }
-        .onChange(of: lock.locked) { _, locked in
-            if locked {
-                pickPhoto = false
-                pickVideo = false
-                draw = false
-            }
-        }
     }
 }
 
@@ -231,7 +219,6 @@ struct MenuDrawingView: View {
 
 struct RecentlyDeletedView: View {
     @ObservedObject var store: ProjectsStore
-    @EnvironmentObject private var lock: PasscodeLockController
     @State private var deleting: WallpaperProject?
     var body: some View {
         List {
@@ -254,9 +241,6 @@ struct RecentlyDeletedView: View {
             if let project = deleting {
                 Button("Удалить навсегда", role: .destructive) { store.permanentlyDelete(project); deleting = nil }
             }
-        }
-        .onChange(of: lock.locked) { _, locked in
-            if locked { deleting = nil }
         }
     }
 }

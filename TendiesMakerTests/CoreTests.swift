@@ -194,108 +194,302 @@ final class CoreTests: XCTestCase {
         }
     }
 
-    func testPasscodeCodeHashingAndValidation() {
-        XCTAssertTrue(PasscodeCode.isValid("1234", length: 4))
-        XCTAssertTrue(PasscodeCode.isValid("012345", length: 6))
-        XCTAssertFalse(PasscodeCode.isValid("12345", length: 4))
-        XCTAssertFalse(PasscodeCode.isValid("123456", length: 4))
-        XCTAssertFalse(PasscodeCode.isValid("12a4", length: 4))
-        XCTAssertFalse(PasscodeCode.isValid("١٢٣٤", length: 4))
-        XCTAssertFalse(PasscodeCode.isValid("", length: 4))
-        XCTAssertEqual(PasscodeCode.limited("12-34 567", length: 4), "1234")
-        XCTAssertEqual(PasscodeCode.limited("123456", length: 6), "123456")
+    // MARK: - Экран код-пароля (v5)
 
-        let salt = "salt"
-        let hash = PasscodeCode.hash(code: "1234", salt: salt, length: 4)
-        XCTAssertEqual(hash.count, 64)
-        XCTAssertNotEqual(hash, "1234")
-        XCTAssertNotEqual(hash, PasscodeCode.hash(code: "1234", salt: "other", length: 4))
-        XCTAssertNotEqual(hash, PasscodeCode.hash(code: "1234", salt: salt, length: 6))
-        XCTAssertTrue(PasscodeCode.verify(code: "1234", salt: salt, expectedHash: hash, length: 4))
-        XCTAssertFalse(PasscodeCode.verify(code: "1235", salt: salt, expectedHash: hash, length: 4))
-        XCTAssertFalse(PasscodeCode.verify(code: "1234", salt: salt, expectedHash: hash, length: 6))
+    func testPasscodePhotoSettingsClampsNormalizesAndRotates() {
+        var neutral = PasscodePhotoSettings()
+        XCTAssertTrue(neutral.isNeutral)
+        XCTAssertFalse(neutral.hasColorEdits)
+        XCTAssertEqual(neutral.totalAngle, 0)
+
+        var settings = PasscodePhotoSettings()
+        settings.zoom = 99
+        settings.angle = -999
+        settings.quarterTurns = 5
+        settings.offsetX = 2
+        settings.offsetY = -2
+        settings.fit = .fit
+        settings.filter = .noir
+        settings.brightness = 5
+        settings.contrast = -5
+        settings.saturation = 9
+        settings.temperature = -9
+        settings.tint = 9
+
+        let normalized = settings.normalized()
+        XCTAssertEqual(normalized.zoom, PasscodePhotoSettings.zoomRange.upperBound)
+        XCTAssertEqual(normalized.angle, PasscodePhotoSettings.angleRange.lowerBound)
+        XCTAssertEqual(normalized.quarterTurns, 1)
+        XCTAssertEqual(normalized.offsetX, 0.5)
+        XCTAssertEqual(normalized.offsetY, -0.5)
+        XCTAssertEqual(normalized.fit, .fit)
+        XCTAssertEqual(normalized.filter, .noir)
+        XCTAssertEqual(normalized.brightness, 0.5)
+        XCTAssertEqual(normalized.contrast, -0.5)
+        XCTAssertEqual(normalized.saturation, 1.0)
+        XCTAssertEqual(normalized.temperature, -1.0)
+        XCTAssertEqual(normalized.tint, 1.0)
+        XCTAssertEqual(normalized.totalAngle, -90)
+        XCTAssertFalse(normalized.isNeutral)
+        XCTAssertTrue(normalized.hasColorEdits)
+
+        var rotation = PasscodePhotoSettings()
+        rotation.rotateQuarter(-1)
+        XCTAssertEqual(rotation.quarterTurns, 3)
+        XCTAssertEqual(rotation.totalAngle, 270)
+        rotation.rotateQuarter(1)
+        XCTAssertEqual(rotation.quarterTurns, 0)
+        rotation.quarterTurns = -2
+        XCTAssertEqual(rotation.normalized().quarterTurns, 2)
+        rotation.flipHorizontalAxis()
+        rotation.flipVerticalAxis()
+        XCTAssertTrue(rotation.flipHorizontal)
+        XCTAssertTrue(rotation.flipVertical)
+        rotation.zoom = 2.5
+        rotation.angle = 12
+        rotation.offsetX = 0.2
+        rotation.offsetY = -0.3
+        rotation.fit = .fit
+        rotation.filter = .warm
+        rotation.saturation = 0.4
+        rotation.reset()
+        XCTAssertEqual(rotation, .neutral)
+        XCTAssertFalse(rotation.hasColorEdits)
+        XCTAssertTrue(rotation.isNeutral)
     }
 
-    func testPasscodeLockStoreSavesVerifiesAndDisables() throws {
-        let suite = "PasscodeLockStoreTests." + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("passcode-tests-" + UUID().uuidString, isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
+    func testPasscodeTelephonyStandardFileNames() {
+        let key2 = PasscodeTelephony.standardFileNames(key: "2", languages: ["ru"], boldSuffixes: [""])
+        XCTAssertEqual(key2, ["ru-2-A B C--white.png"])
+        let key1Bold = PasscodeTelephony.standardFileNames(key: "1", languages: ["en"], boldSuffixes: ["-bold"])
+        XCTAssertEqual(key1Bold, ["en-1---white-bold.png"])
+        let key0 = PasscodeTelephony.standardFileNames(key: "0", languages: ["ru"], boldSuffixes: [""])
+        XCTAssertEqual(key0, ["ru-0---white.png", "ru-0-+--white.png"])
+        let both = PasscodeTelephony.standardFileNames(key: "7", languages: ["ru", "en"], boldSuffixes: ["", "-bold"])
+        XCTAssertEqual(both.count, 4)
+        XCTAssertTrue(both.contains("ru-7-P Q R S--white.png"))
+        XCTAssertTrue(both.contains("en-7-P Q R S--white-bold.png"))
 
-        let store = PasscodeLockStore(defaults: defaults, directory: directory)
-        XCTAssertFalse(store.isEnabled)
-        XCTAssertEqual(store.codeLength, 6)
-        XCTAssertFalse(store.verify("123456"))
-        XCTAssertFalse(store.setCode("12ab", length: 4))
-        XCTAssertFalse(store.isEnabled)
+        XCTAssertEqual(PasscodeKeypadLayout.rows.count, 4)
+        XCTAssertEqual(PasscodeKeypadLayout.rows[3], ["", "0", ""])
+        XCTAssertEqual(PasscodeKeypadLayout.subtext(for: "9"), "W X Y Z")
+        XCTAssertEqual(PasscodeKeypadLayout.gridPosition(for: "0").row, 3)
+        XCTAssertEqual(PasscodeKeypadLayout.gridPosition(for: "0").column, 1)
+        XCTAssertEqual(PasscodeKeypadLayout.keyOrder, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"])
+        XCTAssertEqual(PasscodeTelephony.directoryNames, ["TelephonyUI-10", "TelephonyUI-9", "TelephonyUI-8"])
+    }
+
+    func testTelephonyDirectoryDiscoveryAndTargetPaths() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("telephony-tests-" + UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let dir10 = root.appendingPathComponent("TelephonyUI-10", isDirectory: true)
+        let dir8 = root.appendingPathComponent("TelephonyUI-8", isDirectory: true)
+        let other = root.appendingPathComponent("OtherCache", isDirectory: true)
+        try fm.createDirectory(at: dir10, withIntermediateDirectories: true)
+        try fm.createDirectory(at: dir8, withIntermediateDirectories: true)
+        try fm.createDirectory(at: other, withIntermediateDirectories: true)
+
+        // Существующие файлы: совпадения по шаблонам swiss-knife + посторонние PNG.
+        for name in [
+            "ru-2-A B C--white.png",
+            "custom-7-foo--white.png",
+            "other-2-5--dark.png",
+            "x_0_@2x.png",
+            "notes.png",
+            "readme.txt"
+        ] {
+            try Data([1, 2, 3]).write(to: dir10.appendingPathComponent(name))
+        }
+        try Data([1]).write(to: dir8.appendingPathComponent("en-1---white.png"))
+
+        let dirs = PasscodeThemeEngine.existingTelephonyDirectories(cachesRoot: root.path, fileManager: fm)
+        XCTAssertEqual(dirs.map { ($0 as NSString).lastPathComponent }, ["TelephonyUI-10", "TelephonyUI-8"])
+
+        let names = PasscodeThemeEngine.collectRelativeTargetNames(in: dir10.path, languages: ["ru"],
+                                                                  boldSuffixes: [""], fileManager: fm)
+        // Совпадение с существующим именем не дублируется стандартным.
+        XCTAssertEqual(names["2"]?.filter { $0 == "ru-2-A B C--white.png" }.count, 1)
+        XCTAssertTrue(names["2"]?.contains("ru-2-A B C--white.png") ?? false)
+        XCTAssertTrue(names["7"]?.contains("custom-7-foo--white.png") ?? false)
+        XCTAssertTrue(names["7"]?.contains("ru-7-P Q R S--white.png") ?? false)
+        XCTAssertTrue(names["5"]?.contains("other-2-5--dark.png") ?? false)
+        XCTAssertTrue(names["0"]?.contains("x_0_@2x.png") ?? false)
+        XCTAssertTrue(names["0"]?.contains("ru-0---white.png") ?? false)
+        XCTAssertTrue(names["0"]?.contains("ru-0-+--white.png") ?? false)
+        XCTAssertTrue(names["1"]?.contains("ru-1---white.png") ?? false)
+        XCTAssertFalse(names.values.flatMap { $0 }.contains("notes.png"))
+        XCTAssertFalse(names.values.flatMap { $0 }.contains("readme.txt"))
+        for key in PasscodeKeypadLayout.keyOrder {
+            let list = try XCTUnwrap(names[key])
+            XCTAssertEqual(Set(list).count, list.count, "дубли для ключа \(key)")
+        }
+
+        let targets = PasscodeThemeEngine.targetPaths(inDirectories: [dir10.path], languages: ["ru"],
+                                                      boldSuffixes: [""], fileManager: fm)
+        let paths = targets.map { $0.path }
+        XCTAssertEqual(Set(paths).count, paths.count)
+        XCTAssertTrue(paths.contains(dir10.path + "/ru-2-A B C--white.png"))
+        XCTAssertTrue(paths.contains(dir10.path + "/custom-7-foo--white.png"))
+        XCTAssertTrue(paths.contains(dir10.path + "/ru-0-+--white.png"))
+        let keysInOrder = targets.map { $0.key }
+        XCTAssertEqual(keysInOrder.first, "1")
+        XCTAssertEqual(keysInOrder.last, "0")
+    }
+
+    func testPasscodeThemeManifestRoundTripAndBackupNames() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("manifest-tests-" + UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("nested/manifest.json")
+
+        var manifest = PasscodeThemeManifest()
+        manifest.files.append(PasscodeBackupRecord(targetPath: "/private/var/mobile/Library/Caches/TelephonyUI-10/ru-1---white.png",
+                                                   backupFileName: PasscodeThemeEngine.backupFileName(for: "/private/var/mobile/Library/Caches/TelephonyUI-10/ru-1---white.png")))
+        manifest.files.append(PasscodeBackupRecord(targetPath: "/private/var/mobile/Library/Caches/TelephonyUI-10/en-1---white-bold.png",
+                                                   backupFileName: nil))
+        manifest.installedPosters.append("/private/var/mobile/Containers/Data/Application/X/Library/Application Support/PRBPosterExtensionDataStore/61/Extensions/com.apple.WallpaperKit.CollectionsPoster/descriptors/ABC")
+
+        XCTAssertTrue(manifest.files[0].backupFileName?.hasPrefix("_private_var_mobile_Library_Caches_TelephonyUI-10_") ?? false)
+        XCTAssertFalse(try XCTUnwrap(manifest.files[0].backupFileName).contains("/"))
+        XCTAssertTrue(manifest.files[1].wasCreatedByUs)
+        XCTAssertFalse(manifest.files[0].wasCreatedByUs)
+
+        try PasscodeThemeEngine.saveManifest(manifest, to: url)
+        XCTAssertTrue(fm.fileExists(atPath: url.path))
+        let loaded = PasscodeThemeEngine.loadManifest(from: url)
+        XCTAssertEqual(loaded, manifest)
+
+        // Пустой манифест удаляет файл.
+        try PasscodeThemeEngine.saveManifest(PasscodeThemeManifest(), to: url)
+        XCTAssertFalse(fm.fileExists(atPath: url.path))
+        XCTAssertEqual(PasscodeThemeEngine.loadManifest(from: url), PasscodeThemeManifest())
+        XCTAssertEqual(PasscodeThemeEngine.shortName("/a/b/c/file.png"), "c/file.png")
+    }
+
+    func testPasscodePosterBuilderProducesParameterizedCADescriptor() throws {
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02, 0x03])
+        let poster = try XCTUnwrap(PasscodePosterBuilder.make(lockPNG: png, pixelSize: CGSize(width: 1170, height: 2532),
+                                                              name: "Tendies Maker", posterID: 12345, folderName: "abc"))
+        XCTAssertEqual(poster.folderName, "ABC")
+        XCTAssertEqual(poster.posterID, 12345)
+        XCTAssertEqual(poster.displayName, "Tendies Maker")
+
+        var files: [String: Data] = [:]
+        for file in poster.files { files[file.path] = file.data }
+        XCTAssertEqual(files.count, poster.files.count, "пути файлов не должны повторяться")
+        XCTAssertEqual(files["com.apple.posterkit.role.identifier"].flatMap { String(data: $0, encoding: .utf8) }, "PRPosterRoleLockScreen")
+        XCTAssertEqual(files["com.apple.posterkit.provider.descriptor.identifier"].flatMap { String(data: $0, encoding: .utf8) }, "12345")
+
+        let bundle = "12345.Tendies-Maker-any.wallpaper"
+        let caRoot = "versions/1/contents/\(bundle)/wallpaper.ca"
+        XCTAssertEqual(files["\(caRoot)/assets/lock.png"], png)
+        XCTAssertEqual(files["\(caRoot)/assets/home.png"], png)
+        let mainCAML = try XCTUnwrap(files["\(caRoot)/main.caml"].flatMap { String(data: $0, encoding: .utf8) })
+        XCTAssertTrue(mainCAML.contains("assets/lock.png"))
+        XCTAssertTrue(mainCAML.contains("assets/home.png"))
+        XCTAssertFalse(mainCAML.lowercased().contains("<animation"))
+        XCTAssertNotNil(files["\(caRoot)/index.xml"])
+        XCTAssertNotNil(files["\(caRoot)/assetManifest.caml"])
+
+        let wallpaperData = try XCTUnwrap(files["versions/1/contents/\(bundle)/Wallpaper.plist"])
+        // Wallpaper.plist должен быть бинарным plist.
+        XCTAssertEqual(String(data: wallpaperData.prefix(6), encoding: .ascii), "bplist")
+        let wallpaper = try XCTUnwrap(try PropertyListSerialization.propertyList(from: wallpaperData, options: [], format: nil) as? [String: Any])
+        XCTAssertEqual(wallpaper["version"] as? Int, 6)
+        XCTAssertEqual(wallpaper["identifier"] as? Int, 12345)
+        XCTAssertEqual(wallpaper["logicalScreenClass"] as? String, "any")
+        XCTAssertEqual(wallpaper["name"] as? String, "Tendies Maker")
+        let assets = try XCTUnwrap(wallpaper["assets"] as? [String: Any])
+        let lockAndHome = try XCTUnwrap(assets["lockAndHome"] as? [String: Any])
+        let asset = try XCTUnwrap(lockAndHome["default"] as? [String: Any])
+        XCTAssertEqual(asset["type"] as? String, "ParameterizedCA")
+        XCTAssertEqual(asset["assetFileName"] as? String, "wallpaper.ca")
+        XCTAssertEqual(asset["identifier"] as? Int, 12345)
+
+        let userInfoData = try XCTUnwrap(files["versions/1/contents/com.apple.posterkit.provider.contents.userInfo"])
+        let userInfo = try XCTUnwrap(try PropertyListSerialization.propertyList(from: userInfoData, options: [], format: nil) as? [String: Any])
+        XCTAssertEqual(userInfo["wallpaperRepresentingFileName"] as? String, bundle)
+        XCTAssertEqual(userInfo["wallpaperRepresentingIdentifier"] as? String, "12345")
+        XCTAssertEqual(userInfo["posterEnvironmentOverrides"] as? Data, Data("{}".utf8))
+
+        // NSKeyedArchiver-метаданные должны быть XML-архивами с ожидаемыми классами/ключами.
+        let providerData = try XCTUnwrap(files["providerInfo.plist"])
+        let provider = try XCTUnwrap(try PropertyListSerialization.propertyList(from: providerData, options: [], format: nil) as? [String: Any])
+        XCTAssertEqual(provider["$archiver"] as? String, "NSKeyedArchiver")
+        let providerObjects = try XCTUnwrap(provider["$objects"] as? [Any])
+        XCTAssertTrue(providerObjects.contains { ($0 as? String) == "kConfigurationLastUseDateKey" })
+        XCTAssertTrue(providerObjects.contains { item in
+            guard let dict = item as? [String: Any] else { return false }
+            return (dict["$classname"] as? String) == "NSDate"
+        })
+
+        let metadataData = try XCTUnwrap(files["versions/1/contents/com.apple.posterkit.provider.contents.otherMetadata.plist"])
+        let metadata = try XCTUnwrap(try PropertyListSerialization.propertyList(from: metadataData, options: [], format: nil) as? [String: Any])
+        let metadataObjects = try XCTUnwrap(metadata["$objects"] as? [Any])
+        XCTAssertTrue(metadataObjects.contains { ($0 as? String) == "Tendies Maker" })
+        XCTAssertTrue(metadataObjects.contains { item in
+            guard let dict = item as? [String: Any] else { return false }
+            return (dict["$classname"] as? String) == "PRPosterMetadata"
+        })
+
+        XCTAssertNotNil(files["versions/1/com.apple.posterkit.provider.instance.complicationLayout.plist"])
+        XCTAssertNotNil(files["versions/1/contents/.com.apple.posterkit.provider.contents.configurableOptions.plist"])
+
+        // Пустой PNG не принимается; имя файла-обёртки очищается.
+        XCTAssertNil(PasscodePosterBuilder.make(lockPNG: Data(), pixelSize: CGSize(width: 100, height: 200), name: "X"))
+        XCTAssertEqual(PasscodePosterBuilder.asciiName("Tendies: Maker / v2"), "Tendies-Maker-v2")
+        XCTAssertTrue(PasscodePosterBuilder.asciiName("!!!").count > 0)
+        XCTAssertFalse(PasscodePosterBuilder.asciiName("!!!").contains("!"))
+    }
+
+    func testPasscodeKeypadCanvasAndRenderer() throws {
+        XCTAssertEqual(PasscodePhotoRenderer.keypadCanvasSize(forScreen: CGSize(width: 1170, height: 2532)),
+                       CGSize(width: 915, height: 1148))
+        XCTAssertEqual(PasscodePhotoRenderer.keypadCanvasSize(forScreen: CGSize(width: 1179, height: 2556)),
+                       CGSize(width: 924, height: 1160))
+        XCTAssertEqual(PasscodePhotoRenderer.keypadCanvasSize(forScreen: CGSize(width: 1206, height: 2622)),
+                       CGSize(width: 939, height: 1192))
+        XCTAssertEqual(PasscodePhotoRenderer.keypadCanvasSize(forScreen: CGSize(width: 1260, height: 2736)),
+                       CGSize(width: 987, height: 1268))
+        XCTAssertEqual(PasscodePhotoRenderer.keypadCanvasSize(forScreen: CGSize(width: 1320, height: 2868)),
+                       CGSize(width: 1032, height: 1328))
+
+        let canvas = CGSize(width: 915, height: 1148)
+        let layout = PasscodeKeypadRenderer.layout(forCanvas: canvas)
+        XCTAssertEqual(layout.cellSize, CGSize(width: 305, height: 287))
+        XCTAssertEqual(layout.circleRect.width, 229)
+        XCTAssertEqual(layout.circleRect.height, 229)
 
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let background = UIGraphicsImageRenderer(size: CGSize(width: 90, height: 195), format: format).image { context in
-            UIColor.purple.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: 90, height: 195))
+        let source = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 300), format: format).image { context in
+            UIColor.red.setFill(); context.fill(CGRect(x: 0, y: 0, width: 150, height: 300))
+            UIColor.blue.setFill(); context.fill(CGRect(x: 150, y: 0, width: 150, height: 300))
         }
-        XCTAssertTrue(store.apply(code: "482915", length: 6, renderedBackground: background))
-        XCTAssertTrue(store.isEnabled)
-        XCTAssertEqual(store.codeLength, 6)
-        XCTAssertTrue(store.verify("482915"))
-        XCTAssertFalse(store.verify("482916"))
-        XCTAssertFalse(store.verify("48291"))
-        XCTAssertNotNil(store.loadBackground())
-        XCTAssertNotEqual(defaults.string(forKey: "passcode.hash"), "482915")
-        XCTAssertNil(defaults.string(forKey: "passcode.code"))
+        var settings = PasscodePhotoSettings()
+        settings.zoom = 1.3
+        settings.angle = 15
+        settings.rotateQuarter(1)
+        settings.flipHorizontalAxis()
+        settings.filter = .sepia
+        settings.saturation = 0.2
+        let keys = PasscodeKeypadRenderer.renderKeyPNGs(base: source, settings: settings, canvas: canvas)
+        XCTAssertEqual(Set(keys.keys), Set(PasscodeKeypadLayout.keyOrder))
+        let data = try XCTUnwrap(keys["5"])
+        let image = try XCTUnwrap(UIImage(data: data))
+        let cg = try XCTUnwrap(image.cgImage)
+        XCTAssertEqual(cg.width, 305)
+        XCTAssertEqual(cg.height, 287)
 
-        let reopened = PasscodeLockStore(defaults: defaults, directory: directory)
-        XCTAssertTrue(reopened.isEnabled)
-        XCTAssertTrue(reopened.verify("482915"))
-        XCTAssertNotNil(reopened.loadBackground())
-
-        reopened.disable()
-        XCTAssertFalse(reopened.isEnabled)
-        XCTAssertFalse(reopened.verify("482915"))
-        XCTAssertNil(reopened.loadBackground())
-        XCTAssertFalse(FileManager.default.fileExists(atPath: store.backgroundURL.path))
-        XCTAssertFalse(PasscodeLockStore(defaults: defaults, directory: directory).isEnabled)
+        let bytes = try pixels(cg)
+        // Угол клетки прозрачный (PNG без фона), центр круга — непрозрачный.
+        XCTAssertEqual(bytes[3], 0)
+        let centerIndex = ((287 / 2) * 305 + (305 / 2)) * 4 + 3
+        XCTAssertGreaterThan(bytes[centerIndex], 200)
     }
 
-    func testPasscodeLockControllerLocksUnlocksAndRequiresCodeToDisable() throws {
-        let suite = "PasscodeLockControllerTests." + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("passcode-controller-tests-" + UUID().uuidString, isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-
-        let store = PasscodeLockStore(defaults: defaults, directory: directory)
-        XCTAssertTrue(store.setCode("2468", length: 4))
-        let controller = PasscodeLockController(store: store)
-        XCTAssertTrue(controller.enabled)
-        XCTAssertTrue(controller.locked)
-        XCTAssertEqual(controller.codeLength, 4)
-        XCTAssertTrue(controller.verify("2468"))
-        XCTAssertFalse(controller.verify("2469"))
-
-        XCTAssertFalse(controller.disable(currentCode: "0000"))
-        XCTAssertTrue(controller.enabled)
-        XCTAssertTrue(controller.locked)
-
-        controller.unlock()
-        XCTAssertFalse(controller.locked)
-        controller.lockWhenBackgrounded()
-        XCTAssertTrue(controller.locked)
-        controller.lockNow()
-        XCTAssertTrue(controller.locked)
-
-        XCTAssertTrue(controller.disable(currentCode: "2468"))
-        XCTAssertFalse(controller.enabled)
-        XCTAssertFalse(controller.locked)
-        controller.lockWhenBackgrounded()
-        XCTAssertFalse(controller.locked)
-    }
-
-    func testPasscodeRendererProducesRequestedPixelSize() throws {
+    func testPasscodePhotoRendererProducesRequestedSizesAndFilters() throws {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let source = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 300), format: format).image { context in
@@ -303,13 +497,37 @@ final class CoreTests: XCTestCase {
             UIColor.blue.setFill(); context.fill(CGRect(x: 200, y: 0, width: 200, height: 300))
         }
         let target = CGSize(width: 180, height: 390)
-        let rendered = try XCTUnwrap(PasscodeRenderer.render(photo: source, zoom: 1, angle: 0,
-                                                             offsetX: 0, offsetY: 0, targetSize: target))
-        let cg = try XCTUnwrap(rendered.cgImage)
-        XCTAssertEqual(cg.width, 180)
-        XCTAssertEqual(cg.height, 390)
-        XCTAssertNil(PasscodeRenderer.render(photo: source, zoom: 1, angle: 0, offsetX: 0, offsetY: 0,
-                                             targetSize: .zero))
+        let neutral = try XCTUnwrap(PasscodePhotoRenderer.renderWallpaper(photo: source, settings: .neutral, targetSize: target))
+        let neutralCG = try XCTUnwrap(neutral.cgImage)
+        XCTAssertEqual(neutralCG.width, 180)
+        XCTAssertEqual(neutralCG.height, 390)
+
+        for filter in PasscodePhotoFilter.allCases {
+            var settings = PasscodePhotoSettings()
+            settings.filter = filter
+            settings.brightness = 0.1
+            settings.contrast = 0.15
+            settings.saturation = -0.2
+            settings.temperature = 0.3
+            settings.tint = filter == .sepia ? 0.2 : -0.2
+            settings.fit = filter == .vivid ? .fit : .fill
+            settings.zoom = 1.4
+            settings.angle = 20
+            settings.rotateQuarter(1)
+            settings.flipVerticalAxis()
+            settings.offsetX = 0.1
+            settings.offsetY = -0.1
+            let rendered = try XCTUnwrap(PasscodePhotoRenderer.renderWallpaper(photo: source, settings: settings, targetSize: target))
+            let cg = try XCTUnwrap(rendered.cgImage)
+            XCTAssertEqual(cg.width, 180, "фильтр \(filter.rawValue)")
+            XCTAssertEqual(cg.height, 390, "фильтр \(filter.rawValue)")
+        }
+
+        XCTAssertEqual(PasscodePhotoFilter.allCases.count, 8)
+        XCTAssertEqual(PasscodePhotoFit.allCases.map { $0.title }, ["Заполнить", "Вписать"])
+        XCTAssertNil(PasscodePhotoRenderer.wallpaper(base: source, settings: .neutral, targetSize: .zero))
+        XCTAssertNil(PasscodePhotoRenderer.wallpaper(base: source, settings: .neutral, targetSize: CGSize(width: 100, height: 0)))
+        XCTAssertEqual(PasscodePhotoRenderer.adjusted(UIImage(), settings: .neutral)?.size.width ?? 0, 0)
     }
 
     private func pixels(_ image: CGImage) throws -> [UInt8] {

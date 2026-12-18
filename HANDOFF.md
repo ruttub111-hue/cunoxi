@@ -1,49 +1,82 @@
-# Handoff v4
+# Handoff v5
 
-Текущий запрос: вкладка «Пасскод» с предпросмотром экрана ввода кода, фото и
-круглыми крутилками; «Применить» должно давать кастомный пасскод, а не обои
-PosterBoard. Вариант v3 (hotd0g + PosterBoard) отклонён пользователем и удалён.
+## Что это
 
-Ограничение: на обычном iOS из приложения нельзя заменить системный экран кода
-или изменить системный пасскод; для этого нужен джейлбрейк и твик/инъекция в
-SpringBoard. Реализована собственная блокировка TendiesMaker (кастомный экран
-ввода кода приложения на выбранном фото).
+TendiesMaker v5 (2.0.0, сборка 5) применяет пользовательскую тему к **настоящему
+системному экрану код-пароля iPhone** на iOS 26–27 без джейлбрейка и TrollStore:
 
-Что сделано:
-- `Models/PasscodeLockStore.swift` — `PasscodeCode` (цифры 0–9, длина 4/6, соль,
-  SHA-256) и хранилище: хеш в UserDefaults, фон в Application Support/Passcode.
-- `Models/PasscodeLockController.swift` — `ObservableObject` состояния блокировки
-  (enabled, codeLength, locked, background), применение, блокировка из фона,
-  разблокировка, отключение только по текущему коду.
-- `Views/PasscodeLockScreen.swift` — полноэкранный экран блокировки: фон, часы/дата,
-  точки, клавиатура, ошибка с покачиванием, LocalAuthentication
-  (`.deviceOwnerAuthentication`).
-- `Views/PasscodeView.swift` — вкладка: превью, выбор фото, крутилки, жесты,
-  выбор 4/6 цифр, новый код + подтверждение, «Применить», «Запереть сейчас»,
-  отключение по текущему коду; явно указано, что системный экран не меняется.
-- `Views/AppRootView.swift` — контроллер блокировки в окружении, оверлей
-  `PasscodeLockScreen`, запирание при уходе в фон, refresh при возврате,
-  отключение касаний/доступности под оверлеем.
-- `Views/SettingsView.swift`, `ProjectsListView.swift`, `EditorView.swift`,
-  `CollectionsView.swift`, `PasscodeView.swift` — при блокировке закрываются
-  открытые листы/покрытия/импортёры/диалоги/алерты, чтобы модальное окно не
-  оказалось поверх экрана блокировки.
-- `project.yml` — LocalAuthentication.framework, NSFaceIDUsageDescription,
-  версия 1.2.0 / 4, удалены FileProvider.framework, бриджинг и Objective-C.
-- `TendiesMakerTests/CoreTests.swift` — 16 XCTest (удалён тест PosterBoard,
-  добавлены 3 теста кода/хранилища/контроллера, тест рендера сохранён).
-- Удалены `Hotd0g/`, бриджинг-заголовок, `Hotd0gBridge.swift`,
-  `PasscodePosterBuilder.swift`, `UPDATE-v3.txt`.
-- Документация: `README.md`, `UPDATE-v4.txt`, этот файл.
+- PNG-кружки клавиш (с фото внутри) и подписи — в кэш `TelephonyUI` через sandbox
+  escape **hotd0g** (порт движка и low-level shim из swiss-knife; hotd0g © Simon
+  Münch / lostfnm, GPL-3.0-or-later; swiss-knife © werpon2k16, AGPL-3.0);
+- обои — новый descriptor «Tendies Maker» в хранилище **PosterBoard**
+  (`ParameterizedCA`, `.tendies`-формат swiss-knife / подход PosterLab, MIT ©
+  gerdaroot);
+- вкладка «Пасскод» — редактор фото (8 фильтров, цветокоррекция, зум, fit/fill,
+  поворот 90°, отражение, 4 крутилки, жесты) и живой предпросмотр макета.
 
-Проверено локально только: tree-sitter-swift 35 файлов — 0 ошибок разбора;
-3 YAML разобраны; проверки project.yml, удалённых символов, 16 тестов и закрытия
-модальных окон; `scripts/check-resources.py` — код 0. Компиляции, проверки типов,
-XCTest и запуска на устройстве НЕ было (Windows без Xcode/swift/clang).
+Собственная блокировка приложения из v4 удалена: она системный экран не меняла.
 
-Следующий проверяемый шаг: Codemagic `tendies-maker-unsigned` на новом commit;
-проверить сборку, 16 XCTest и `build/test-ios.log`/`.xcresult`. Затем на
-симуляторе/iPhone: фото, крутилки/жесты, код 4/6, «Применить», экран блокировки,
-разблокировка кодом и устройством, неверный код, возврат из фона с открытым листом,
-«Запереть сейчас», отключение по коду.
-Не заявлять, что системный пасскод iPhone изменён или что сборка/тесты/устройство проверены.
+## Состояние кода
+
+Новые/переработанные файлы:
+
+- `TendiesMaker/Hotd0g/Hotd0gShim.h`, `Hotd0gShim.m` — shim hotd0g + добавленные
+  примитивы `hd_mkdir`, `hd_write`, `hd_delete`, `hd_open_posterboard`.
+- `TendiesMaker/TendiesMaker-Bridging-Header.h` — импортирует `Hotd0g/Hotd0gShim.h`.
+- `TendiesMaker/Utils/Hotd0gEngine.swift` — порт движка: `withAccess`, `prepare`,
+  `findContainer`, кэш грантов/контейнеров, маршруты PhotosFileProvider → bookmark → fid.
+- `TendiesMaker/Models/PasscodeThemeSettings.swift` — `PasscodeKeypadLayout`,
+  `PasscodePhotoFilter` (8), `PasscodePhotoFit`, `PasscodePhotoSettings`,
+  `PasscodeTelephony`, `PasscodeBackupRecord`, `PasscodeThemeManifest`.
+- `TendiesMaker/Utils/PasscodePhotoRenderer.swift` — Core Image (цвет/фильтры) +
+  UIKit-геометрия, рендер обоев, 10 PNG-клавиш, `keypadCanvasSize`.
+- `TendiesMaker/Utils/PasscodePosterBuilder.swift` — `.tendies`-дескриптор
+  (`Wallpaper.plist`, `userInfo`, CAML `main.caml`/`index.xml`/`assetManifest.caml`,
+  `assets/lock.png`/`home.png`, `NSKeyedArchiver`-plist'ы).
+- `TendiesMaker/Utils/PasscodeWallpaperInstaller.swift` — поиск
+  `PRBPosterExtensionDataStore/<версия>/Extensions/CollectionsPoster/descriptors`,
+  установка папки UUID, проверка чтением, чистка кэша и открытие PosterBoard.
+- `TendiesMaker/Utils/PasscodeThemeEngine.swift` — `@MainActor ObservableObject`,
+  `runApply`/`runRestore` на фоновой очереди: рендер, поиск целей (общий grant
+  на Caches → fallback по каталогам), бэкапы, запись, read-back, манифест;
+  восстановление оригиналов, удаление созданных файлов (через доступ к
+  родительскому каталогу), удаление обоев.
+- `TendiesMaker/Views/PasscodeView.swift` — превью, фильтры, цвет, геометрия,
+  применение/восстановление, прогресс, лог, сводка, ошибки, кредиты.
+- `TendiesMakerTests/CoreTests.swift` — 19 XCTest (12 прежних + 7 новых v5).
+- `project.yml` — 2.0.0 / 5, bridging header, `FileProvider.framework`, без
+  `LocalAuthentication`; `README.md`, `NOTICE.md`, `UPDATE-v5.txt`, `LICENSE`
+  (AGPL-3.0), `LICENSES/GPL-3.0.txt`.
+
+Удалены: `Models/PasscodeLockStore.swift`, `Models/PasscodeLockController.swift`,
+`Views/PasscodeLockScreen.swift`, `Utils/PasscodeRenderer.swift`.
+
+## Что проверено
+
+Только статические проверки на Windows (`python verify_v5.py`,
+`python scripts/check-resources.py`): синтаксис Swift через tree-sitter-swift
+(0 ошибок), YAML, состав `project.yml`, отсутствие символов v4, наличие
+`hd_*` и баланс скобок в `Hotd0gShim.m`, 19 тестовых методов. Компиляции,
+проверки типов, линковки и запуска XCTest **не было** — в Windows нет Xcode.
+
+## Что не проверено и риски
+
+- Сборка Xcode/Codemagic, SwiftUI/ObjC bridging, `@MainActor`-изоляция движка,
+  компиляция `Hotd0gShim.m` под симулятор и устройство.
+- Работа hotd0g на конкретной iOS 26/27 (версия и сборка неизвестны; на iOS
+  27.2+ Apple может отклонять grant на `Library/Caches` — движок пробует
+  каталоги TelephonyUI по отдельности и пишет ошибку в лог).
+- Совместимость формата `.tendies`/PosterBoard с конкретной версией iOS.
+- Маршрут PhotosFileProvider через «Быстрые команды»/Shortcuts на устройстве.
+- Что системный экран код-пароля подхватит новые PNG (кэш должен существовать;
+  заголовок, точки, SOS и «Отменить» рисует сама iOS).
+
+## Следующие шаги
+
+1. Запушить архив в GitHub, прогнать Codemagic `tendies-maker-unsigned`
+   (Xcode latest). При ошибке сборки прислать лог Xcode (файл/строка/сообщение).
+2. Добиться зелёных 19 XCTest в `scripts/test-ios.sh`.
+3. На iPhone: открыть системный экран ввода кода один раз → выбрать фото →
+   «Применить тему» → посмотреть лог → Настройки → Обои → выбрать «Tendies
+   Maker» → проверить клавиши и обои → «Восстановить оригиналы».
+4. При проблеме на устройстве прислать версию/сборку iOS и лог из приложения.

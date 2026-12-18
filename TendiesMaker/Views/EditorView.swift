@@ -43,7 +43,6 @@ struct EditorView: View {
     @State private var savedWallpaper: SavedWallpaper?
     @State private var isCapturing = false
     @EnvironmentObject private var collection: WallpaperCollectionStore
-    @EnvironmentObject private var lock: PasscodeLockController
 
     private let canvasSize = CGSize(width: 1179, height: 2556) // iPhone 14/15 Pro
 
@@ -132,21 +131,6 @@ struct EditorView: View {
                 future = []
             }
             store.update(project)
-        }
-        .onChange(of: lock.locked) { _, locked in
-            if locked {
-                // Сначала сбрасываем отложенные переходы, чтобы onDismiss не открыл новый лист поверх блокировки.
-                pickPhotoAfterMenu = false
-                pickVideoAfterMenu = false
-                showingAddMenu = false
-                showingPhotoPicker = false
-                showingVideoPicker = false
-                savedWallpaper = nil
-                showingShareSheet = false
-                showingLivePreview = false
-                exportError = nil
-                isLoadingPhoto = false
-            }
         }
         .onDisappear { store.update(project); store.flush() }
     }

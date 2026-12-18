@@ -1,38 +1,41 @@
 import SwiftUI
+import UIKit
 
-/// Вкладка «Пасскод»: предпросмотр экрана ввода кода приложения с выбранным
-/// фото, кадрирование круглыми крутилками и настройка кода блокировки TendiesMaker.
+/// Вкладка «Пасскод»: редактор фото (фильтры, цветокоррекция, кадр и геометрия),
+/// живой предпросмотр экрана ввода кода и применение темы к настоящему iPhone:
+/// PNG-клавиши в кэш TelephonyUI + обои в PosterBoard через hotd0g.
 struct PasscodeView: View {
     @EnvironmentObject private var settings: AppSettings
-    @EnvironmentObject private var lock: PasscodeLockController
+    @StateObject private var engine = PasscodeThemeEngine()
 
     @State private var photo: UIImage?
+    @State private var photoToken = 0
     @State private var picker = false
     @State private var loadingPhoto = false
-    @State private var zoom = 1.0
-    @State private var angle = 0.0
-    @State private var offsetX = 0.0
-    @State private var offsetY = 0.0
+    @State private var adjustments = PasscodePhotoSettings()
+    @State private var previewDigits = 4
+    @State private var previewWallpaper: UIImage?
+    @State private var previewKeyCell: UIImage?
+    @State private var renderingPreview = false
     @State private var alertMessage: String?
 
-    @State private var codeLength = 6
-    @State private var code = ""
-    @State private var confirmCode = ""
-    @State private var currentCode = ""
-    @State private var saving = false
-    @State private var applyError: String?
-    @State private var disableError: String?
+    private struct PreviewInput: Hashable {
+        let token: Int
+        let settings: PasscodePhotoSettings
+    }
 
     var body: some View {
         NavigationStack {
             ZStack {
                 MenuBackground()
                 ScrollView {
-                    VStack(spacing: 24) {
+                    VStack(spacing: 18) {
                         previewSection
-                        dialsSection
-                        codeSection
-                        actionSection
+                        filtersSection
+                        colorSection
+                        geometrySection
+                        applySection
+                        creditsFooter
                     }
                     .padding(20)
                     .padding(.bottom, 28)
@@ -46,10 +49,12 @@ struct PasscodeView: View {
                     loadingPhoto = false
                     alertMessage = message
                 }) { image in
-                    photo = image
                     loadingPhoto = false
-                    resetAdjustments()
-                    applyError = nil
+                    photo = image
+                    photoToken += 1
+                    adjustments = .neutral
+                    previewWallpaper = nil
+                    previewKeyCell = nil
                 }
             }
             .alert("Пасскод", isPresented: Binding(
@@ -61,19 +66,10 @@ struct PasscodeView: View {
                 Text(alertMessage ?? "")
             }
             .onAppear {
-                codeLength = lock.codeLength
+                engine.refreshBackupStats()
             }
-            .onChange(of: lock.codeLength) { _, newValue in
-                codeLength = newValue
-                code = PasscodeCode.limited(code, length: newValue)
-                confirmCode = PasscodeCode.limited(confirmCode, length: newValue)
-            }
-            .onChange(of: lock.locked) { _, locked in
-                if locked {
-                    picker = false
-                    loadingPhoto = false
-                    alertMessage = nil
-                }
+            .task(id: PreviewInput(token: photoToken, settings: adjustments)) {
+                await refreshPreview()
             }
         }
     }
@@ -81,300 +77,502 @@ struct PasscodeView: View {
     // MARK: - Секции
 
     private var previewSection: some View {
-        PanelSection(title: "Экран пасскода") {
-            PasscodePhonePreview(photo: photo, zoom: $zoom, angle: $angle,
-                                 offsetX: $offsetX, offsetY: $offsetY, codeLength: codeLength)
-                .frame(maxWidth: 280)
+        PanelSection(title: "Экран код-пароля") {
+            PasscodePhonePreview(photo: photo, wallpaper: previewWallpaper, keyCell: previewKeyCell,
+                                 adjustments: $adjustments, codeLength: previewDigits)
+                .frame(maxWidth: 296)
                 .frame(maxWidth: .infinity)
-                .overlay {
-                    if loadingPhoto {
-                        ProgressView("Загружаю фото…")
-                            .padding(18)
-                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+                .overlay(alignment: .topTrailing) {
+                    if loadingPhoto || renderingPreview {
+                        ProgressView()
+                            .padding(8)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .padding(10)
                     }
                 }
-            Button {
-                picker = true
-            } label: {
-                Label(photo == nil ? "Выбрать фото" : "Заменить фото",
-                      systemImage: photo == nil ? "photo.badge.plus" : "photo.on.rectangle")
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+
+            HStack(spacing: 10) {
+                Button {
+                    picker = true
+                } label: {
+                    Label(photo == nil ? "Выбрать фото" : "Заменить фото",
+                          systemImage: photo == nil ? "photo.badge.plus" : "photo.on.rectangle")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.bordered)
+                .tint(settings.accent)
+                .disabled(loadingPhoto)
+
+                Button {
+                    resetAll()
+                } label: {
+                    Label("Сбросить всё", systemImage: "arrow.uturn.backward")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.bordered)
+                .disabled(photo == nil || adjustments.isNeutral)
             }
-            .buttonStyle(.bordered)
-            .disabled(loadingPhoto)
-            Text("Так будет выглядеть блокировка TendiesMaker при запуске и возврате в приложение. Системный экран ввода кода iPhone не изменяется.")
+
+            HStack {
+                Text("Точек в предпросмотре")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Picker("Точек в предпросмотре", selection: $previewDigits) {
+                    Text("4").tag(4)
+                    Text("6").tag(6)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 116)
+            }
+
+            Text("Жестами на превью фото можно двигать, масштабировать и поворачивать. Это предпросмотр: системный экран изменится только после «Применить тему».")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
     }
 
-    private var dialsSection: some View {
-        PanelSection(title: "Кадрирование") {
+    private var filtersSection: some View {
+        PanelSection(title: "Фильтры") {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(PasscodePhotoFilter.allCases) { filter in
+                        let selected = adjustments.filter == filter
+                        Button {
+                            adjustments.filter = filter
+                        } label: {
+                            VStack(spacing: 6) {
+                                Image(systemName: filter.systemIcon)
+                                    .font(.system(size: 18, weight: .semibold))
+                                Text(filter.title)
+                                    .font(.caption.weight(.medium))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
+                            }
+                            .frame(width: 82, height: 62)
+                            .foregroundStyle(selected ? Color.white : Color.white.opacity(0.72))
+                            .background(
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .fill(selected ? settings.accent.opacity(0.32) : Color.white.opacity(0.06))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .stroke(selected ? settings.accent : Color.white.opacity(0.1),
+                                            lineWidth: selected ? 1.6 : 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .disabled(photo == nil)
+            .opacity(photo == nil ? 0.5 : 1)
+
+            Text("Фильтр и цветокоррекция применяются и к фото на обоях, и к кружкам клавиш.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var colorSection: some View {
+        PanelSection(title: "Цветокоррекция") {
+            VStack(spacing: 14) {
+                AdjustmentSliderRow(title: "Яркость", value: $adjustments.brightness,
+                                    range: PasscodePhotoSettings.brightnessRange, tint: settings.accent) {
+                    passcodeSignedPercent($0 / 0.5)
+                }
+                AdjustmentSliderRow(title: "Контраст", value: $adjustments.contrast,
+                                    range: PasscodePhotoSettings.contrastRange, tint: settings.accent) {
+                    passcodeSignedPercent($0 / 0.5)
+                }
+                AdjustmentSliderRow(title: "Насыщенность", value: $adjustments.saturation,
+                                    range: PasscodePhotoSettings.saturationRange, tint: settings.accent) {
+                    passcodeSignedPercent($0)
+                }
+                AdjustmentSliderRow(title: "Температура", value: $adjustments.temperature,
+                                    range: PasscodePhotoSettings.temperatureRange, tint: settings.accent) {
+                    passcodeTemperatureText($0)
+                }
+                AdjustmentSliderRow(title: "Оттенок", value: $adjustments.tint,
+                                    range: PasscodePhotoSettings.tintRange, tint: settings.accent) {
+                    passcodeTintText($0)
+                }
+            }
+            .disabled(photo == nil)
+            .opacity(photo == nil ? 0.5 : 1)
+
+            HStack(alignment: .top, spacing: 10) {
+                Text("Температура: минус — холоднее, плюс — теплее. Оттенок: минус — зеленее, плюс — пурпурнее. Двойное касание по крутилке кадра сбрасывает её значение.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                Button("Сбросить цвет") {
+                    resetColor()
+                }
+                .font(.footnote.weight(.semibold))
+                .disabled(photo == nil || !adjustments.hasColorEdits)
+            }
+        }
+    }
+
+    private var geometrySection: some View {
+        PanelSection(title: "Кадр и геометрия") {
+            Picker("Кадр", selection: $adjustments.fit) {
+                ForEach(PasscodePhotoFit.allCases) { fit in
+                    Text(fit.title).tag(fit)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            LazyVGrid(columns: [
+                GridItem(.flexible(), spacing: 8),
+                GridItem(.flexible(), spacing: 8)
+            ], spacing: 8) {
+                GeometryButton(title: "Поворот ↺ 90°", icon: "arrow.counterclockwise",
+                               tint: settings.accent, active: false) {
+                    adjustments.rotateQuarter(-1)
+                }
+                GeometryButton(title: "Поворот ↻ 90°", icon: "arrow.clockwise",
+                               tint: settings.accent, active: false) {
+                    adjustments.rotateQuarter(1)
+                }
+                GeometryButton(title: adjustments.flipHorizontal ? "Отражено ↔" : "Отразить ↔",
+                               icon: "arrow.left.and.right", tint: settings.accent,
+                               active: adjustments.flipHorizontal) {
+                    adjustments.flipHorizontalAxis()
+                }
+                GeometryButton(title: adjustments.flipVertical ? "Отражено ↕" : "Отразить ↕",
+                               icon: "arrow.up.and.down", tint: settings.accent,
+                               active: adjustments.flipVertical) {
+                    adjustments.flipVerticalAxis()
+                }
+            }
+
             LazyVGrid(columns: [
                 GridItem(.flexible(), spacing: 10),
                 GridItem(.flexible(), spacing: 10)
             ], spacing: 14) {
-                PasscodeDial(title: "Размер", value: $zoom, range: 1.0...3.0,
-                             defaultValue: 1.0, tint: settings.accent) {
+                PasscodeDial(title: "Размер", value: $adjustments.zoom,
+                             range: PasscodePhotoSettings.zoomRange, defaultValue: 1.0,
+                             tint: settings.accent) {
                     String(format: "×%.2f", $0)
                 }
-                PasscodeDial(title: "Поворот", value: $angle, range: -180...180,
-                             defaultValue: 0, tint: settings.accent) {
-                    abs($0) < 0.5 ? "0°" : String(format: "%+.0f°", $0)
+                PasscodeDial(title: "Доворот", value: $adjustments.angle,
+                             range: PasscodePhotoSettings.angleRange, defaultValue: 0,
+                             tint: settings.accent) {
+                    passcodeAngleText($0)
                 }
-                PasscodeDial(title: "Сдвиг ↔", value: $offsetX, range: -0.5...0.5,
-                             defaultValue: 0, tint: settings.accent) {
+                PasscodeDial(title: "Сдвиг ↔", value: $adjustments.offsetX,
+                             range: PasscodePhotoSettings.offsetRange, defaultValue: 0,
+                             tint: settings.accent) {
                     String(format: "%+.0f%%", $0 * 100)
                 }
-                PasscodeDial(title: "Сдвиг ↕", value: $offsetY, range: -0.5...0.5,
-                             defaultValue: 0, tint: settings.accent) {
+                PasscodeDial(title: "Сдвиг ↕", value: $adjustments.offsetY,
+                             range: PasscodePhotoSettings.offsetRange, defaultValue: 0,
+                             tint: settings.accent) {
                     String(format: "%+.0f%%", $0 * 100)
                 }
             }
-            .disabled(photo == nil)
-            .opacity(photo == nil ? 0.45 : 1)
-            HStack(alignment: .top, spacing: 10) {
-                Text("Крути кружки или двигай фото пальцами прямо на превью: сдвиг, щипок и поворот. Двойное касание по кружку сбрасывает его.")
+
+            HStack(alignment: .center, spacing: 8) {
+                Text(geometrySummary)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
                 Spacer(minLength: 4)
-                Button("Сброс") { resetAdjustments() }
-                    .font(.footnote.weight(.semibold))
-                    .disabled(photo == nil)
+                Button("Сбросить кадр") {
+                    resetFrame()
+                }
+                .font(.footnote.weight(.semibold))
+                .disabled(!isFrameEdited)
             }
-        }
-    }
 
-    private var codeSection: some View {
-        PanelSection(title: "Код приложения") {
-            Picker("Длина кода", selection: $codeLength) {
-                Text("4 цифры").tag(4)
-                Text("6 цифр").tag(6)
-            }
-            .pickerStyle(.segmented)
-            .onChange(of: codeLength) { _, newValue in
-                code = PasscodeCode.limited(code, length: newValue)
-                confirmCode = PasscodeCode.limited(confirmCode, length: newValue)
-                applyError = nil
-            }
-            codeField("Новый код", text: $code)
-            codeField("Повтори код", text: $confirmCode)
-            Text("Введено \(code.count) из \(codeLength) цифр. Код хранится только как SHA-256-хеш с солью.")
+            Text("«Заполнить» увеличивает фото до краёв экрана, «Вписать» показывает целиком. Сдвиги считаются в долях кадра (до ±50%).")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            if lock.enabled {
-                Divider().background(.white.opacity(0.12))
-                Text("Блокировка включена. Чтобы отключить её, введи текущий код (\(lock.codeLength) цифр).")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                currentCodeField
-                Button(role: .destructive) {
-                    disableLock()
-                } label: {
-                    Label("Отключить блокировку", systemImage: "lock.open")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                }
-                .buttonStyle(.bordered)
-                .disabled(currentCode.isEmpty)
-                if let disableError {
-                    Text(disableError)
-                        .font(.footnote)
-                        .foregroundStyle(.orange)
-                }
-            }
         }
+        .disabled(photo == nil)
+        .opacity(photo == nil ? 0.5 : 1)
     }
 
-    private var actionSection: some View {
-        PanelSection(title: "Применить") {
-            if lock.enabled {
-                Button {
-                    lock.lockNow()
-                } label: {
-                    Label("Запереть сейчас", systemImage: "lock.fill")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                }
-                .buttonStyle(.bordered)
-            }
+    private var applySection: some View {
+        PanelSection(title: "Применение") {
             Button {
-                apply()
+                applyTheme()
             } label: {
                 HStack(spacing: 10) {
-                    if saving {
+                    if engine.isBusy {
                         ProgressView().tint(.white)
                     } else {
-                        Image(systemName: "lock.rotation")
+                        Image(systemName: "wand.and.stars")
                     }
-                    Text(saving ? "Сохраняю…" : "Применить")
+                    Text(engine.isBusy ? "Применяю…" : "Применить тему")
                     Spacer()
-                    if lock.enabled && !saving {
-                        Image(systemName: "checkmark.circle.fill")
+                    if !engine.isBusy {
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .opacity(0.7)
                     }
                 }
                 .font(.headline)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
+                .padding(.vertical, 11)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(saving)
+            .tint(settings.accent)
+            .disabled(photo == nil || engine.isBusy)
 
-            Text("Фото отрисуется в разрешении экрана и станет фоном экрана пасскода. Если фон уже сохранён, можно сменить только код. После применения приложение сразу попросит новый код.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-
-            if let applyError {
-                Text(applyError)
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
-            } else if lock.enabled && code.isEmpty {
-                Text("Блокировка включена. Экран пасскода появится при запуске, возврате из фона и по кнопке «Запереть сейчас».")
-                    .font(.footnote)
-                    .foregroundStyle(.green)
+            Button(role: .destructive) {
+                engine.restore()
+            } label: {
+                Label("Восстановить оригиналы", systemImage: "arrow.uturn.backward.circle")
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
             }
+            .buttonStyle(.bordered)
+            .disabled(engine.isBusy)
+
+            if engine.backupFileCount > 0 || engine.installedPosterCount > 0 {
+                Text("Сохранено в приложении: файлов клавиатуры — \(engine.backupFileCount)"
+                     + (engine.installedPosterCount > 0 ? ", обоев — \(engine.installedPosterCount)" : ""))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            if engine.isBusy || engine.progress > 0 {
+                VStack(spacing: 6) {
+                    ProgressView(value: engine.isBusy ? engine.progress : 1.0)
+                        .tint(settings.accent)
+                    if !engine.statusLine.isEmpty {
+                        Text(engine.statusLine)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .lineLimit(2)
+                    }
+                }
+            }
+
+            if let summary = engine.summary {
+                Label(summary, systemImage: engine.errorMessage == nil ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(engine.errorMessage == nil ? Color.green : Color.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if let error = engine.errorMessage {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if !engine.logLines.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(engine.logLines.enumerated()), id: \.offset) { _, line in
+                            Text(line)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(Color.white.opacity(0.72))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
+                        }
+                    }
+                    .padding(10)
+                }
+                .frame(maxHeight: 170)
+                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                )
+            }
+
+            Text("Что изменится: PNG-кружки клавиатуры в системном кэше TelephonyUI и новые обои «Tendies Maker» в галерее PosterBoard (Настройки → Обои). Заголовок, точки, SOS и «Отменить» рисует сама iOS — приложение их не меняет. Если кэша TelephonyUI ещё нет, один раз открой системный экран ввода кода и повтори. Резервные копии оригиналов хранятся в приложении.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    // MARK: - Поля кода
-
-    private func codeField(_ title: String, text: Binding<String>) -> some View {
-        SecureField(title, text: text)
-            .keyboardType(.numberPad)
-            .textContentType(.oneTimeCode)
-            .padding(12)
-            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-            .onChange(of: text.wrappedValue) { _, newValue in
-                let filtered = PasscodeCode.limited(newValue, length: codeLength)
-                if filtered != newValue {
-                    text.wrappedValue = filtered
-                }
-                applyError = nil
-            }
+    private var creditsFooter: some View {
+        VStack(spacing: 4) {
+            Text("TendiesMaker · тема экрана код-пароля")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Text("Основано на hotd0g (GPL-3.0) и swiss-knife (AGPL-3.0); подход к CAML — PosterLab (MIT). TendiesMaker распространяется по AGPL-3.0.")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.top, 4)
     }
 
-    private var currentCodeField: some View {
-        SecureField("Текущий код", text: $currentCode)
-            .keyboardType(.numberPad)
-            .textContentType(.oneTimeCode)
-            .padding(12)
-            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-            .onChange(of: currentCode) { _, newValue in
-                let filtered = PasscodeCode.limited(newValue, length: lock.codeLength)
-                if filtered != newValue {
-                    currentCode = filtered
-                }
-                disableError = nil
+    // MARK: - Предпросмотр
+
+    @MainActor
+    private func refreshPreview() async {
+        guard let photo else {
+            previewWallpaper = nil
+            previewKeyCell = nil
+            renderingPreview = false
+            return
+        }
+        let snapshot = adjustments.normalized()
+        renderingPreview = true
+        // Небольшая задержка, чтобы перетаскивание ползунков не запускало рендер на каждый пиксель.
+        try? await Task.sleep(nanoseconds: 70_000_000)
+        guard !Task.isCancelled else { return }
+
+        let target = CGSize(width: 780, height: 1690)
+        let result: (UIImage?, UIImage?) = await Task.detached(priority: .userInitiated) {
+            guard let base = PasscodePhotoRenderer.adjusted(photo, settings: snapshot,
+                                                            maxDimension: max(target.width, target.height) * 1.6) else {
+                return (nil, nil)
             }
+            let wallpaper = PasscodePhotoRenderer.wallpaper(base: base, settings: snapshot, targetSize: target)
+            let canvas = PasscodePhotoRenderer.keypadCanvasSize(forScreen: target)
+            let keys = PasscodeKeypadRenderer.renderKeyPNGs(base: base, settings: snapshot, canvas: canvas)
+            let keyImage = keys["1"].flatMap { UIImage(data: $0) }
+            return (wallpaper, keyImage)
+        }.value
+        guard !Task.isCancelled else { return }
+        if let wallpaper = result.0 { previewWallpaper = wallpaper }
+        if let keyImage = result.1 { previewKeyCell = keyImage }
+        renderingPreview = false
     }
 
     // MARK: - Действия
 
-    private func resetAdjustments() {
-        zoom = 1.0
-        angle = 0
-        offsetX = 0
-        offsetY = 0
+    private func applyTheme() {
+        guard let photo, !engine.isBusy else { return }
+        let target = PasscodePhotoRenderer.wallpaperSize()
+        engine.apply(photo: photo, settings: adjustments.normalized(),
+                     wallpaperSize: target, installWallpaper: true)
     }
 
-    private func apply() {
-        guard !saving else { return }
-        applyError = nil
-        disableError = nil
-        guard PasscodeCode.isValid(code, length: codeLength) else {
-            applyError = "Введи код из \(codeLength) цифр (только цифры 0–9)."
-            return
-        }
-        guard code == confirmCode else {
-            applyError = "Коды не совпадают."
-            return
-        }
-        let newCode = code
-        let length = codeLength
-
-        if let photo {
-            saving = true
-            let target = PasscodeRenderer.wallpaperSize()
-            let z = zoom
-            let a = angle
-            let x = offsetX
-            let y = offsetY
-            DispatchQueue.global(qos: .userInitiated).async {
-                let rendered = PasscodeRenderer.render(photo: photo, zoom: z, angle: a,
-                                                       offsetX: x, offsetY: y, targetSize: target)
-                DispatchQueue.main.async {
-                    saving = false
-                    guard let rendered else {
-                        applyError = "Не удалось отрисовать фото. Попробуй другое."
-                        return
-                    }
-                    if lock.apply(code: newCode, length: length, background: rendered) {
-                        finishApply()
-                    } else {
-                        applyError = "Не удалось сохранить фон. Проверь свободное место и попробуй ещё раз."
-                    }
-                }
-            }
-        } else if lock.background != nil {
-            if lock.changeCode(newCode, length: length) {
-                finishApply()
-            } else {
-                applyError = "Не удалось сохранить код."
-            }
-        } else {
-            applyError = "Выбери фото для фона экрана пасскода."
-        }
+    private func resetAll() {
+        adjustments = .neutral
     }
 
-    private func finishApply() {
-        code = ""
-        confirmCode = ""
-        currentCode = ""
-        disableError = nil
-        lock.lockNow()
+    private func resetColor() {
+        adjustments.filter = .original
+        adjustments.brightness = 0
+        adjustments.contrast = 0
+        adjustments.saturation = 0
+        adjustments.temperature = 0
+        adjustments.tint = 0
     }
 
-    private func disableLock() {
-        disableError = nil
-        guard lock.disable(currentCode: currentCode) else {
-            disableError = "Неверный текущий код."
-            currentCode = ""
-            return
+    private func resetFrame() {
+        adjustments.fit = .fill
+        adjustments.zoom = 1.0
+        adjustments.angle = 0
+        adjustments.quarterTurns = 0
+        adjustments.flipHorizontal = false
+        adjustments.flipVertical = false
+        adjustments.offsetX = 0
+        adjustments.offsetY = 0
+    }
+
+    private var isFrameEdited: Bool {
+        adjustments.fit != .fill || adjustments.zoom != 1.0 || adjustments.angle != 0 ||
+        adjustments.quarterTurns != 0 || adjustments.flipHorizontal || adjustments.flipVertical ||
+        adjustments.offsetX != 0 || adjustments.offsetY != 0
+    }
+
+    private var geometrySummary: String {
+        var parts: [String] = ["Поворот 90°: \(adjustments.quarterTurns * 90)°"]
+        if adjustments.angle != 0 {
+            parts.append("доворот \(passcodeAngleText(adjustments.angle))")
         }
-        currentCode = ""
-        code = ""
-        confirmCode = ""
-        alertMessage = "Блокировка отключена. Экран пасскода больше не появится."
+        if adjustments.flipHorizontal { parts.append("↔") }
+        if adjustments.flipVertical { parts.append("↕") }
+        return parts.joined(separator: " · ")
     }
 }
 
-/// Миниатюра экрана ввода кода приложения с фото на фоне. Содержимое (часы,
-/// точки, клавиатура) — только предпросмотр, поэтому по нему не нужно попадать пальцем.
-struct PasscodePhonePreview: View {
+// MARK: - Вспомогательные представления
+
+/// Строка ползунка цветокоррекции с подписью и значением.
+private struct AdjustmentSliderRow: View {
+    let title: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let tint: Color
+    let valueText: (Double) -> String
+
+    var body: some View {
+        VStack(spacing: 3) {
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.white.opacity(0.9))
+                Spacer(minLength: 8)
+                Text(valueText(value))
+                    .font(.caption.monospacedDigit().weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Slider(value: $value, in: range)
+                .tint(tint)
+        }
+    }
+}
+
+/// Кнопка геометрии (поворот на 90°, отражение).
+private struct GeometryButton: View {
+    let title: String
+    let icon: String
+    let tint: Color
+    let active: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.footnote.weight(.semibold))
+                Text(title)
+                    .font(.footnote.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 9)
+            .padding(.horizontal, 6)
+            .foregroundStyle(active ? Color.white : Color.white.opacity(0.85))
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(active ? tint.opacity(0.32) : Color.white.opacity(0.06))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(active ? tint : Color.white.opacity(0.1), lineWidth: active ? 1.5 : 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Предпросмотр экрана ввода кода: фото-обои, заголовок, точки, клавиатура с
+/// отрисованными PNG-кружками, SOS / «Отменить» и домашний индикатор.
+/// Часы и дата не показываются — как в макете.
+private struct PasscodePhonePreview: View {
     let photo: UIImage?
-    @Binding var zoom: Double
-    @Binding var angle: Double
-    @Binding var offsetX: Double
-    @Binding var offsetY: Double
-    var codeLength: Int = 6
+    let wallpaper: UIImage?
+    let keyCell: UIImage?
+    @Binding var adjustments: PasscodePhotoSettings
+    var codeLength: Int = 4
 
     @State private var dragStart: CGSize?
     @State private var zoomStart: Double?
     @State private var angleStart: Double?
-
-    private static let dateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "ru_RU")
-        formatter.dateFormat = "EEEE, d MMMM"
-        return formatter
-    }()
-
-    private var dateText: String {
-        let raw = Self.dateFormatter.string(from: Date())
-        guard let first = raw.first else { return "" }
-        return String(first).uppercased() + String(raw.dropFirst())
-    }
 
     var body: some View {
         GeometryReader { geo in
@@ -382,34 +580,20 @@ struct PasscodePhonePreview: View {
             let h = geo.size.height
             let corner = w * 0.145
             ZStack {
-                Color.black
-                if let photo {
-                    Image(uiImage: photo)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: w, height: h)
-                        .scaleEffect(max(0.2, zoom))
-                        .rotationEffect(.degrees(angle))
-                        .offset(x: CGFloat(offsetX) * w, y: CGFloat(offsetY) * h)
-                } else {
-                    placeholder(w: w)
-                }
-                Color.black.opacity(photo == nil ? 0 : 0.34)
+                previewBackground(w: w, h: h)
                 chrome(w: w, h: h)
             }
             .frame(width: w, height: h)
             .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: corner, style: .continuous)
-                    .stroke(.white.opacity(0.16), lineWidth: 1.2)
+                    .stroke(Color.white.opacity(0.16), lineWidth: 1.2)
             )
             .overlay(alignment: .top) {
-                if photo != nil {
-                    Capsule()
-                        .fill(.black)
-                        .frame(width: w * 0.27, height: w * 0.072)
-                        .padding(.top, h * 0.016)
-                }
+                Capsule()
+                    .fill(Color.black)
+                    .frame(width: w * 0.27, height: max(8, w * 0.072))
+                    .padding(.top, h * 0.016)
             }
             .shadow(color: .black.opacity(0.45), radius: 22, x: 0, y: 12)
             .contentShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
@@ -420,107 +604,170 @@ struct PasscodePhonePreview: View {
         .aspectRatio(9.0 / 19.5, contentMode: .fit)
     }
 
-    // MARK: - Содержимое экрана
+    // MARK: Фон
 
-    private func placeholder(w: CGFloat) -> some View {
-        VStack(spacing: w * 0.045) {
-            Image(systemName: "photo.on.rectangle.angled")
-                .font(.system(size: w * 0.15, weight: .light))
-                .foregroundStyle(.white.opacity(0.55))
-            Text("Выбери фото — оно станет фоном экрана пасскода")
-                .font(.system(size: w * 0.05, weight: .medium))
-                .foregroundStyle(.white.opacity(0.65))
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, w * 0.12)
+    @ViewBuilder
+    private func previewBackground(w: CGFloat, h: CGFloat) -> some View {
+        ZStack {
+            if let wallpaper {
+                Image(uiImage: wallpaper)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: w, height: h)
+                    .clipped()
+            } else if photo != nil {
+                LinearGradient(colors: [Color(red: 0.13, green: 0.12, blue: 0.22),
+                                        Color(red: 0.05, green: 0.05, blue: 0.10)],
+                               startPoint: .top, endPoint: .bottom)
+                ProgressView().tint(Color.white.opacity(0.8))
+            } else {
+                LinearGradient(colors: [Color(red: 0.12, green: 0.13, blue: 0.20),
+                                        Color(red: 0.03, green: 0.03, blue: 0.06)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                VStack(spacing: w * 0.035) {
+                    Image(systemName: "photo.on.rectangle.angled")
+                        .font(.system(size: w * 0.13, weight: .light))
+                        .foregroundStyle(Color.white.opacity(0.5))
+                    Text("Выбери фото — оно станет фоном и рисунком клавиш")
+                        .font(.system(size: w * 0.042, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.62))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, w * 0.12)
+                }
+            }
+            if photo != nil {
+                LinearGradient(colors: [Color.black.opacity(0.38), Color.black.opacity(0.10), Color.black.opacity(0.50)],
+                               startPoint: .top, endPoint: .bottom)
+            }
         }
     }
+
+    // MARK: Содержимое экрана
 
     private func chrome(w: CGFloat, h: CGFloat) -> some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("9:41")
-                    .font(.system(size: w * 0.048, weight: .semibold))
-                Spacer()
-                HStack(spacing: w * 0.018) {
-                    Image(systemName: "cellularbars")
-                        .font(.system(size: w * 0.04, weight: .semibold))
-                    Image(systemName: "wifi")
-                        .font(.system(size: w * 0.04, weight: .semibold))
-                    Image(systemName: "battery.100percent")
-                        .font(.system(size: w * 0.048, weight: .semibold))
-                }
-            }
-            .foregroundStyle(.white.opacity(0.92))
-            .padding(.horizontal, w * 0.09)
-            .padding(.top, h * 0.02)
+            Spacer().frame(height: h * 0.165)
 
-            Spacer().frame(height: h * 0.062)
-            Image(systemName: "lock.fill")
+            Text("Введите код-пароль")
                 .font(.system(size: w * 0.054, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.9))
-            Text(dateText)
-                .font(.system(size: w * 0.052, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.92))
-                .padding(.top, h * 0.016)
+                .foregroundStyle(Color.white)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            Text("9:41")
-                .font(.system(size: w * 0.215, weight: .thin))
-                .foregroundStyle(.white.opacity(0.96))
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .padding(.top, -h * 0.006)
-                .padding(.horizontal, w * 0.06)
+                .minimumScaleFactor(0.75)
+                .shadow(color: .black.opacity(0.35), radius: 4, y: 1)
+                .padding(.horizontal, w * 0.08)
 
-            Spacer(minLength: h * 0.04)
-            HStack(spacing: w * 0.045) {
+            HStack(spacing: w * 0.03) {
                 ForEach(0..<max(1, codeLength), id: \.self) { _ in
                     Circle()
-                        .stroke(.white.opacity(0.85), lineWidth: max(1.2, w * 0.006))
-                        .frame(width: w * 0.042, height: w * 0.042)
+                        .fill(Color.white)
+                        .frame(width: max(6, w * 0.034), height: max(6, w * 0.034))
+                        .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
                 }
             }
-            Spacer().frame(height: h * 0.028)
+            .padding(.top, h * 0.022)
+
+            Spacer(minLength: h * 0.03)
+
             keypad(w: w)
-            Spacer().frame(height: h * 0.03)
+
+            HStack {
+                Text("SOS")
+                    .font(.system(size: w * 0.045, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.92))
+                Spacer()
+                Text("Отменить")
+                    .font(.system(size: w * 0.045, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.92))
+            }
+            .padding(.horizontal, w * 0.125)
+            .padding(.top, h * 0.024)
+
+            Capsule()
+                .fill(Color.white.opacity(0.9))
+                .frame(width: w * 0.36, height: max(3.5, w * 0.013))
+                .padding(.top, h * 0.014)
+                .padding(.bottom, h * 0.012)
         }
+        .frame(width: w, height: h)
     }
 
+    /// Сетка 3×4 из клеток холста клавиатуры (как в системном кэше TelephonyUI):
+    /// клетки примыкают друг к другу, круг занимает 75% ширины клетки.
     private func keypad(w: CGFloat) -> some View {
-        let rows: [[String]] = [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["", "0", ""]]
-        let button = w * 0.195
-        return VStack(spacing: w * 0.036) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { rowItem in
-                HStack(spacing: w * 0.075) {
-                    ForEach(Array(rowItem.element.enumerated()), id: \.offset) { digitItem in
-                        if digitItem.element.isEmpty {
-                            Color.clear.frame(width: button, height: button)
+        let probe = CGSize(width: 1170, height: 2532)
+        let canvas = PasscodePhotoRenderer.keypadCanvasSize(forScreen: probe)
+        let gridWidth = w * (canvas.width / probe.width)
+        let cellWidth = gridWidth / 3
+        let cellAspect = (canvas.height / 4) / (canvas.width / 3)
+        let cellHeight = cellWidth * cellAspect
+        let circle = cellWidth * 0.75
+
+        return VStack(spacing: 0) {
+            ForEach(Array(PasscodeKeypadLayout.rows.enumerated()), id: \.offset) { _, row in
+                HStack(spacing: 0) {
+                    ForEach(Array(row.enumerated()), id: \.offset) { _, keyID in
+                        if keyID.isEmpty {
+                            Color.clear.frame(width: cellWidth, height: cellHeight)
                         } else {
-                            Text(digitItem.element)
-                                .font(.system(size: w * 0.092, weight: .regular))
-                                .foregroundStyle(.white)
-                                .frame(width: button, height: button)
-                                .background(Circle().fill(.white.opacity(0.14)))
-                                .overlay(Circle().stroke(.white.opacity(0.08), lineWidth: 1))
+                            keyCellView(keyID, cellWidth: cellWidth, cellHeight: cellHeight,
+                                        circle: circle, phoneWidth: w)
                         }
                     }
                 }
             }
         }
+        .frame(width: gridWidth)
     }
 
-    // MARK: - Жесты
+    private func keyCellView(_ keyID: String, cellWidth: CGFloat, cellHeight: CGFloat,
+                             circle: CGFloat, phoneWidth w: CGFloat) -> some View {
+        let subtext = PasscodeKeypadLayout.subtext(for: keyID)
+        return ZStack {
+            Circle()
+                .fill(Color.white.opacity(0.15))
+                .frame(width: circle, height: circle)
+            if let keyCell {
+                Image(uiImage: keyCell)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: cellWidth, height: cellHeight)
+                    .opacity(0.9)
+            }
+            Circle()
+                .stroke(Color.white.opacity(0.10), lineWidth: 1)
+                .frame(width: circle, height: circle)
+            VStack(spacing: -w * 0.002) {
+                Text(keyID)
+                    .font(.system(size: w * 0.088, weight: .regular))
+                    .foregroundStyle(Color.white)
+                    .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
+                if !subtext.isEmpty {
+                    Text(subtext)
+                        .font(.system(size: w * 0.025, weight: .semibold))
+                        .kerning(w * 0.004)
+                        .foregroundStyle(Color.white.opacity(0.88))
+                        .shadow(color: .black.opacity(0.4), radius: 1.5, y: 1)
+                }
+            }
+            .offset(y: subtext.isEmpty ? 0 : -w * 0.006)
+        }
+        .frame(width: cellWidth, height: cellHeight)
+    }
+
+    // MARK: Жесты
 
     private func dragGesture(w: CGFloat, h: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 2)
             .onChanged { value in
                 guard photo != nil else { return }
-                if dragStart == nil { dragStart = CGSize(width: offsetX, height: offsetY) }
+                if dragStart == nil {
+                    dragStart = CGSize(width: adjustments.offsetX, height: adjustments.offsetY)
+                }
                 let start = dragStart ?? .zero
                 let nextX = Double(start.width) + Double(value.translation.width / max(w, 1))
                 let nextY = Double(start.height) + Double(value.translation.height / max(h, 1))
-                offsetX = min(0.5, max(-0.5, nextX))
-                offsetY = min(0.5, max(-0.5, nextY))
+                adjustments.offsetX = min(0.5, max(-0.5, nextX))
+                adjustments.offsetY = min(0.5, max(-0.5, nextY))
             }
             .onEnded { _ in dragStart = nil }
     }
@@ -529,9 +776,11 @@ struct PasscodePhonePreview: View {
         MagnifyGesture()
             .onChanged { value in
                 guard photo != nil else { return }
-                if zoomStart == nil { zoomStart = zoom }
-                let base = zoomStart ?? zoom
-                zoom = min(3.0, max(1.0, base * Double(value.magnification)))
+                if zoomStart == nil { zoomStart = adjustments.zoom }
+                let base = zoomStart ?? adjustments.zoom
+                let next = base * Double(value.magnification)
+                adjustments.zoom = min(PasscodePhotoSettings.zoomRange.upperBound,
+                                       max(PasscodePhotoSettings.zoomRange.lowerBound, next))
             }
             .onEnded { _ in zoomStart = nil }
     }
@@ -540,10 +789,37 @@ struct PasscodePhonePreview: View {
         RotateGesture()
             .onChanged { value in
                 guard photo != nil else { return }
-                if angleStart == nil { angleStart = angle }
-                let base = angleStart ?? angle
-                angle = min(180, max(-180, base + value.rotation.degrees))
+                if angleStart == nil { angleStart = adjustments.angle }
+                let base = angleStart ?? adjustments.angle
+                let next = base + Double(value.rotation.degrees)
+                adjustments.angle = min(PasscodePhotoSettings.angleRange.upperBound,
+                                        max(PasscodePhotoSettings.angleRange.lowerBound, next))
             }
             .onEnded { _ in angleStart = nil }
     }
+}
+
+// MARK: - Форматирование значений
+
+private func passcodeSignedPercent(_ value: Double) -> String {
+    let percent = Int((value * 100).rounded())
+    return percent == 0 ? "0%" : String(format: "%+d%%", percent)
+}
+
+private func passcodeAngleText(_ value: Double) -> String {
+    abs(value) < 0.5 ? "0°" : String(format: "%+.0f°", value)
+}
+
+private func passcodeTemperatureText(_ value: Double) -> String {
+    let percent = passcodeSignedPercent(value)
+    if value < -0.02 { return "\(percent) · холоднее" }
+    if value > 0.02 { return "\(percent) · теплее" }
+    return "нейтрально"
+}
+
+private func passcodeTintText(_ value: Double) -> String {
+    let percent = passcodeSignedPercent(value)
+    if value < -0.02 { return "\(percent) · зеленее" }
+    if value > 0.02 { return "\(percent) · пурпурнее" }
+    return "нейтрально"
 }

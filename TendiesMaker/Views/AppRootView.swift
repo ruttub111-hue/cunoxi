@@ -5,7 +5,6 @@ struct AppRootView: View {
     @StateObject private var settings = AppSettings()
     @StateObject private var projects = ProjectsStore()
     @StateObject private var collection = WallpaperCollectionStore()
-    @StateObject private var lock = PasscodeLockController()
     @State private var tab = 1
     @Environment(\.scenePhase) private var scenePhase
 
@@ -24,9 +23,6 @@ struct AppRootView: View {
         .environment(\.locale, Locale(identifier: "ru_RU"))
         .environmentObject(settings)
         .environmentObject(collection)
-        .environmentObject(lock)
-        .allowsHitTesting(!lock.locked)
-        .accessibilityHidden(lock.locked)
         .task {
             // Warm the JPEG decoding and flood fill away from the first Settings tap.
             _ = await Task.detached(priority: .utility) { GhostArtwork.image }.value
@@ -34,18 +30,8 @@ struct AppRootView: View {
         .overlay {
             if settings.petEnabled { PetOverlay().environmentObject(settings).ignoresSafeArea() }
         }
-        .overlay {
-            if lock.locked {
-                PasscodeLockScreen().environmentObject(lock)
-            }
-        }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { projects.flush() }
-            if phase == .background { lock.lockWhenBackgrounded() }
-            if phase == .active { lock.refresh() }
-        }
-        .onChange(of: lock.locked) { _, locked in
-            if locked { projects.storageError = nil }
         }
         .alert("Не удалось сохранить проект", isPresented: Binding(
             get: { projects.storageError != nil }, set: { if !$0 { projects.storageError = nil } }
