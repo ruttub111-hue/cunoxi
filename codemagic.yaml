@@ -2,25 +2,22 @@ workflows:
   studio-ios:
     name: Tendies Studio (unsigned IPA)
     instance_type: mac_mini_m2
-    max_build_duration: 30
+    max_build_duration: 45
     environment:
       xcode: latest
     scripts:
-      - name: Geometry tests and Xcode project
-        script: |
-          set -eu
-          command -v xcodegen >/dev/null || brew install xcodegen
-          swiftc Sources/StudioMath.swift Tests/main.swift -o /tmp/tendies-studio-math
-          /tmp/tendies-studio-math
-          xcodegen generate
-      - name: Build for physical iPhone
-        script: |
-          set -eu
-          xcodebuild -project TendiesStudio.xcodeproj -scheme TendiesStudio -destination 'generic/platform=iOS' -configuration Release -derivedDataPath build CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO build
-          mkdir -p dist/Payload
-          ditto build/Build/Products/Release-iphoneos/TendiesStudio.app dist/Payload/TendiesStudio.app
-          cd dist
-          zip -qr TendiesStudio-unsigned.ipa Payload
+      - name: Build and verify unsigned iPhone IPA
+        script: bash scripts/build-ipa.sh
     artifacts:
       - dist/TendiesStudio-unsigned.ipa
-
+  tendies-maker-unsigned:
+    name: Tendies Studio (legacy workflow ID)
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: latest
+    scripts:
+      - name: Build and verify unsigned iPhone IPA
+        script: bash scripts/build-ipa.sh
+    artifacts:
+      - dist/TendiesStudio-unsigned.ipa
