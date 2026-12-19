@@ -560,6 +560,78 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(decoded.fit, .fill)
     }
 
+    func testPosterKeepsDistinctLockAndHomeImages() throws {
+        let lock = Data([1, 2, 3])
+        let home = Data([4, 5, 6])
+        let poster = try XCTUnwrap(PasscodePosterBuilder.make(lockPNG: lock, homePNG: home,
+            pixelSize: CGSize(width: 1179, height: 2556), name: "My project"))
+        XCTAssertEqual(poster.files.first { $0.path.hasSuffix("/assets/lock.png") }?.data, lock)
+        XCTAssertEqual(poster.files.first { $0.path.hasSuffix("/assets/home.png") }?.data, home)
+        let legacy = try XCTUnwrap(PasscodePosterBuilder.make(lockPNG: lock,
+            pixelSize: CGSize(width: 1179, height: 2556), name: "Legacy"))
+        XCTAssertEqual(legacy.files.first { $0.path.hasSuffix("/assets/home.png") }?.data, lock)
+    }
+
+    func testMissingProjectImagesFailBeforeSystemInstallation() {
+        let missing = SavedWallpaper(name: "Missing", states: ["Lock", "Unlock"])
+        let result = ProjectWallpaperApplication.install(missing)
+        XCTAssertFalse(result.installed)
+        XCTAssertFalse(result.posterOpened)
+        XCTAssertNotNil(result.errorMessage)
+    }
+
+    func testIndependentKeyArtworkDoesNotPopulateOtherDigits() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 80), format: format).image { context in
+            UIColor.red.setFill(); context.fill(CGRect(x: 0, y: 0, width: 60, height: 80))
+            UIColor.blue.setFill(); context.fill(CGRect(x: 60, y: 0, width: 60, height: 80))
+        }
+        let source = PasscodeArtwork(image: image)
+        let screen = CGSize(width: 1170, height: 2532)
+        let first = IndependentKeyRenderer.render(["1": source], screen: screen)
+        XCTAssertEqual(Set(first.keys), Set(["1"]))
+        XCTAssertNil(first["2"])
+        let withAnother = IndependentKeyRenderer.render(["1": source, "8": source], screen: screen)
+        XCTAssertEqual(first["1"], withAnother["1"])
+        XCTAssertEqual(withAnother.count, 2)
+        let png = try XCTUnwrap(first["1"])
+        let cg = try XCTUnwrap(UIImage(data: png)?.cgImage)
+        let bytes = try pixels(cg)
+        XCTAssertEqual(bytes[3], 0, "PNG corners remain transparent")
+        let layout = PasscodeKeypadRenderer.layout(forCanvas: PasscodePhotoRenderer.keypadCanvasSize(forScreen: screen))
+        let y = Int(layout.circleRect.midY)
+        let left = (y * cg.width + Int(layout.circleRect.midX - layout.circleRect.width * 0.2)) * 4
+        let right = (y * cg.width + Int(layout.circleRect.midX + layout.circleRect.width * 0.2)) * 4
+        XCTAssertGreaterThan(bytes[left], bytes[left + 2], "left half of the full photo is visible")
+        XCTAssertGreaterThan(bytes[right + 2], bytes[right], "right half of the full photo is visible")
+    }
+
+    func testBackgroundOnlyDoesNotGenerateAnyKeyImages() throws {
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 50, height: 100), format: format).image { context in
+            UIColor.green.setFill(); context.fill(CGRect(x: 0, y: 0, width: 50, height: 100))
+        }
+        let screen = CGSize(width: 100, height: 200)
+        XCTAssertTrue(IndependentKeyRenderer.render([:], screen: screen).isEmpty)
+        let result = try XCTUnwrap(IndependentKeyRenderer.background(PasscodeArtwork(image: image), screen: screen))
+        XCTAssertEqual(result.cgImage?.width, 100)
+        XCTAssertEqual(result.cgImage?.height, 200)
+    }
+
+    func testBundledDevicePhotoCatalogHasAllEightReferences() throws {
+        let required = Set(["iPhone XS", "iPhone 11 Pro", "iPhone 12 Pro", "iPhone 13 Pro", "iPhone 14 Pro", "iPhone 15 Pro", "iPhone 16 Pro", "iPhone 17 Pro"])
+        XCTAssertTrue(required.isSubset(of: Set(DevicePhoto.all.map(\.model))))
+        for entry in DevicePhoto.all { XCTAssertNotNil(entry.image, entry.model) }
+        XCTAssertEqual(DeviceIdentity.models["iPhone18,1"], "iPhone 17 Pro")
+    }
+
+    @MainActor func testDeviceWallpaperSizeIsPortrait() {
+        let size = PasscodePhotoRenderer.wallpaperSize()
+        XCTAssertGreaterThan(size.width, 0)
+        XCTAssertGreaterThanOrEqual(size.height, size.width)
+    }
+
     private func pixels(_ image: CGImage) throws -> [UInt8] {
         var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
         let ok = bytes.withUnsafeMutableBytes { raw -> Bool in

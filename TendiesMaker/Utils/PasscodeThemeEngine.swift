@@ -54,7 +54,7 @@ final class PasscodeThemeEngine: ObservableObject {
     /// Применяет тему: PNG клавиш в TelephonyUI и (по желанию) обои в PosterBoard.
     /// - Parameter wallpaperSize: нативное разрешение экрана в пикселях (считается на главном потоке).
     func apply(photo: UIImage, settings rawSettings: PasscodePhotoSettings,
-               wallpaperSize: CGSize, installWallpaper: Bool = true) {
+               wallpaperSize: CGSize, installWallpaper: Bool = false, keyImages: [String: Data]? = nil) {
         guard !isBusy else { return }
         let settings = rawSettings.normalized()
         isBusy = true
@@ -81,6 +81,7 @@ final class PasscodeThemeEngine: ObservableObject {
                 settings: settings,
                 wallpaperSize: wallpaperSize,
                 installWallpaper: installWallpaper,
+                keyImages: keyImages,
                 onLog: logger,
                 onProgress: progressHandler
             )
@@ -88,6 +89,12 @@ final class PasscodeThemeEngine: ObservableObject {
                 MainActor.assumeIsolated { self?.finishApply(result) }
             }
         }
+    }
+
+    /// Only explicitly supplied digits are written. No background or other keys are changed.
+    func applyKeyImages(_ images: [String: Data], screenSize: CGSize) {
+        apply(photo: UIImage(), settings: .neutral, wallpaperSize: screenSize,
+              installWallpaper: false, keyImages: images)
     }
 
     /// Восстанавливает оригинальные PNG из резервных копий и удаляет созданные нами файлы
@@ -369,6 +376,7 @@ final class PasscodeThemeEngine: ObservableObject {
     /// Основной сценарий применения на фоновой очереди.
     nonisolated static func runApply(photo: UIImage, settings: PasscodePhotoSettings,
                                      wallpaperSize: CGSize, installWallpaper: Bool,
+                                     keyImages: [String: Data]? = nil,
                                      onLog: (String) -> Void, onProgress: (Double) -> Void) -> PasscodeThemeApplyResult {
         var result = PasscodeThemeApplyResult()
         result.wallpaperRequested = installWallpaper
@@ -384,35 +392,39 @@ final class PasscodeThemeEngine: ObservableObject {
             return result
         }
 
-        // 1. Рендер обоев и PNG клавиш.
-        onProgress(0.06)
-        onLog("Рендер: экран \(Int(wallpaperSize.width))×\(Int(wallpaperSize.height)), подготовка фото…")
         let canvas = PasscodePhotoRenderer.keypadCanvasSize(forScreen: wallpaperSize)
         let maxDimension = max(wallpaperSize.width, wallpaperSize.height) * 1.6
-        guard let adjusted = PasscodePhotoRenderer.adjusted(photo, settings: settings, maxDimension: maxDimension) else {
-            let message = "Не удалось обработать фото. Попробуй другое изображение."
-            result.firstError = message
-            result.keypadError = message
-            onLog(message)
+        var lockPNG = Data()
+        let keyPNGs: [String: Data]
+        if let keyImages {
+            keyPNGs = keyImages.filter { PasscodeKeypadLayout.keyOrder.contains($0.key) && !$0.value.isEmpty }
+        } else {
+            guard let adjusted = PasscodePhotoRenderer.adjusted(photo, settings: settings, maxDimension: maxDimension) else {
+                let message = "Не удалось обработать фото. Попробуй другое изображение."
+                result.firstError = message
+                result.keypadError = message
+                onLog(message)
+                return result
+            }
+            if installWallpaper {
+                guard let wallpaper = PasscodePhotoRenderer.wallpaper(base: adjusted, settings: settings, targetSize: wallpaperSize),
+                      let png = wallpaper.pngData(), !png.isEmpty else {
+                    let message = "Не удалось отрисовать обои в разрешении экрана."
+                    result.firstError = message
+                    result.keypadError = message
+                    onLog(message)
+                    return result
+                }
+                lockPNG = png
+            }
+            keyPNGs = PasscodeKeypadRenderer.renderKeyPNGs(base: adjusted, settings: settings, canvas: canvas)
+        }
+        guard !keyPNGs.isEmpty else {
+            result.firstError = "Выбери фото хотя бы для одной клавиши."
+            result.keypadError = result.firstError
             return result
         }
-        guard let wallpaper = PasscodePhotoRenderer.wallpaper(base: adjusted, settings: settings, targetSize: wallpaperSize),
-              let lockPNG = wallpaper.pngData(), !lockPNG.isEmpty else {
-            let message = "Не удалось отрисовать обои в разрешении экрана."
-            result.firstError = message
-            result.keypadError = message
-            onLog(message)
-            return result
-        }
-        let keyPNGs = PasscodeKeypadRenderer.renderKeyPNGs(base: adjusted, settings: settings, canvas: canvas)
-        guard let anyKeyPNG = keyPNGs["1"], !anyKeyPNG.isEmpty else {
-            let message = "Не удалось отрисовать PNG клавиш (холст \(Int(canvas.width))×\(Int(canvas.height)))."
-            result.firstError = message
-            result.keypadError = message
-            onLog(message)
-            return result
-        }
-        onLog("Рендер готов: обои \(lockPNG.count / 1024) КБ, клавиши — холст \(Int(canvas.width))×\(Int(canvas.height)), PNG \(anyKeyPNG.count / 1024) КБ × 10")
+        onLog("Подготовлено изображений клавиш: \(keyPNGs.count). Меняются только выбранные цифры.")
         onProgress(0.12)
 
         // 2. Клавиатура TelephonyUI.
@@ -421,9 +433,10 @@ final class PasscodeThemeEngine: ObservableObject {
             let discovery = try discoverKeypadTargets(languages: PasscodeTelephony.standardLanguages,
                                                       boldSuffixes: PasscodeTelephony.boldSuffixes,
                                                       onLog: onLog)
-            result.total = discovery.items.count
-            onLog("TelephonyUI: найдено каталогов \(discovery.directories.count), целей \(discovery.items.count)")
-            if discovery.items.isEmpty {
+            let items = discovery.items.filter { keyPNGs[$0.key] != nil }
+            result.total = items.count
+            onLog("TelephonyUI: найдено каталогов \(discovery.directories.count), целей \(items.count)")
+            if items.isEmpty {
                 throw NSError(domain: "PasscodeTheme", code: 426, userInfo: [
                     NSLocalizedDescriptionKey: "В TelephonyUI не найдено файлов для замены. Открой системный экран ввода кода один раз и повтори."
                 ])
@@ -433,8 +446,8 @@ final class PasscodeThemeEngine: ObservableObject {
             let backupDir = backupDirectory
 
             // Для каждой цели: резервная копия (если ещё не сделана), перезапись и проверка чтением.
-            for (index, item) in discovery.items.enumerated() {
-                let data = keyPNGs[item.key] ?? anyKeyPNG
+            for (index, item) in items.enumerated() {
+                guard let data = keyPNGs[item.key] else { continue }
                 do {
                     try Hotd0gEngine.withAccess(path: item.path, createDir: true, requireWritable: true) { accessible in
                         try backupIfNeeded(targetPath: item.path, accessPath: accessible, backupDirectory: backupDir,
@@ -456,9 +469,9 @@ final class PasscodeThemeEngine: ObservableObject {
                     onLog("Не удалось записать \(shortName(item.path)): \(message)")
                 }
                 let done = index + 1
-                onProgress(0.12 + 0.58 * Double(done) / Double(max(1, discovery.items.count)))
-                if done % 10 == 0 || done == discovery.items.count {
-                    onLog("Клавиатура: \(done)/\(discovery.items.count) (успешно \(result.written), ошибок \(result.failed))")
+                onProgress(0.12 + 0.58 * Double(done) / Double(max(1, items.count)))
+                if done % 10 == 0 || done == items.count {
+                    onLog("Клавиатура: \(done)/\(items.count) (успешно \(result.written), ошибок \(result.failed))")
                 }
             }
         } catch {

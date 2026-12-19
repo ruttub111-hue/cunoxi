@@ -42,6 +42,9 @@ struct EditorView: View {
     @State private var lastHistoryTime: TimeInterval = 0
     @State private var savedWallpaper: SavedWallpaper?
     @State private var isCapturing = false
+    @State private var wallpaperMessage: String?
+    @State private var wallpaperStatus = ""
+    @State private var posterInstalled = false
     @EnvironmentObject private var collection: WallpaperCollectionStore
 
     private let canvasSize = CGSize(width: 1179, height: 2556) // iPhone 14/15 Pro
@@ -113,6 +116,9 @@ struct EditorView: View {
                 showingLivePreview = false
             }
         }
+        .alert(posterInstalled ? "Обои добавлены" : "PosterBoard", isPresented: Binding(
+            get: { wallpaperMessage != nil }, set: { if !$0 { wallpaperMessage = nil } }
+        )) { Button("ОК") { wallpaperMessage = nil } } message: { Text(wallpaperMessage ?? "") }
         .alert("Не удалось выполнить действие", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
             Button("Ок") { exportError = nil }
         } message: {
@@ -388,9 +394,12 @@ struct EditorView: View {
             VStack(spacing: 12) {
                 TextField("Название проекта", text: $project.name).textFieldStyle(.roundedBorder)
                 Button { captureWallpaper() } label: {
-                    Label(isCapturing ? "Подготавливаю…" : "Применить обои / В коллекцию", systemImage: "photo.badge.checkmark")
+                    Label(isCapturing ? "Подготавливаю…" : "Применить обои", systemImage: "photo.badge.checkmark")
                         .frame(maxWidth: .infinity).padding(.vertical, 10)
                 }.buttonStyle(.borderedProminent).disabled(project.layers.isEmpty || isCapturing)
+                if isCapturing { Text(wallpaperStatus).font(.caption).foregroundStyle(.secondary) }
+                Button("Сохранить в коллекцию", systemImage: "square.stack.3d.up") { saveToCollection() }
+                    .disabled(project.layers.isEmpty || isCapturing)
                 Button {
                     export()
                 } label: {
@@ -412,7 +421,7 @@ struct EditorView: View {
                 .buttonStyle(.bordered)
                 .tint(.white.opacity(0.6))
 
-                Text("«Применить обои» сохраняет изображения в коллекцию и позволяет добавить их в Фото. .tendmake — редактируемая копия проекта. Экспорт .tendies использует экспериментальный формат: совместимость с PosterBoard не подтверждена.")
+                Text("«Применить обои» добавляет созданные обои в PosterBoard и открывает его галерею. Там выбери проект по названию. Сохраняются статичные кадры экрана блокировки и домашнего экрана; анимация и AOD в этот способ применения не входят. Копия остаётся в коллекции.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -522,11 +531,39 @@ struct EditorView: View {
     private func captureWallpaper() {
         guard !isCapturing else { return }
         isCapturing = true
+        wallpaperStatus = "Сохраняю созданные обои…"
+        posterInstalled = false
         let snapshot = project
         Task { @MainActor in
+            defer { isCapturing = false }
+            do {
+                let captured = try await collection.capture(snapshot)
+                wallpaperStatus = "Добавляю в PosterBoard…"
+                let result = await Task.detached(priority: .userInitiated) {
+                    ProjectWallpaperApplication.install(captured)
+                }.value
+                posterInstalled = result.installed
+                if result.installed {
+                    wallpaperMessage = result.posterOpened
+                        ? "В PosterBoard выбери «\(captured.name)». Обои добавлены в галерею; их выбор подтверждается там."
+                        : "Обои «\(captured.name)» добавлены. Открой Настройки → Обои и выбери их в галерее. PosterBoard автоматически открыть не удалось."
+                } else {
+                    wallpaperMessage = (result.errorMessage ?? "Не удалось добавить обои в PosterBoard.")
+                        + " Копия проекта сохранена в коллекции."
+                }
+            } catch { exportError = error.localizedDescription }
+        }
+    }
+
+    private func saveToCollection() {
+        guard !isCapturing else { return }
+        isCapturing = true
+        wallpaperStatus = "Сохраняю в коллекцию…"
+        let snapshot = project
+        Task { @MainActor in
+            defer { isCapturing = false }
             do { savedWallpaper = try await collection.capture(snapshot) }
             catch { exportError = error.localizedDescription }
-            isCapturing = false
         }
     }
 

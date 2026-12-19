@@ -8,7 +8,9 @@ struct LiquidGlassCard<Content: View>: View {
     var body: some View {
         content
             .padding(16)
-            .background(Color(white: 0.115), in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .background(LinearGradient(colors: [Color(white: 0.135), Color(white: 0.095)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).stroke(.white.opacity(0.055), lineWidth: 1))
     }
 }
 

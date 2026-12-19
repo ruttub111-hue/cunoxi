@@ -25,7 +25,7 @@ struct PasscodePoster {
 enum PasscodePosterBuilder {
     private typealias File = PasscodePoster.File
 
-    static func make(lockPNG: Data, pixelSize: CGSize, name: String,
+    static func make(lockPNG: Data, homePNG: Data? = nil, pixelSize: CGSize, name: String,
                      posterID: Int? = nil, folderName: String? = nil) -> PasscodePoster? {
         guard !lockPNG.isEmpty, pixelSize.width > 1, pixelSize.height > 1 else { return nil }
         let id = posterID ?? Int.random(in: 10000...99999)
@@ -83,7 +83,7 @@ enum PasscodePosterBuilder {
         files.append(File(path: "\(caRoot)/index.xml", data: Data(CAML.indexXML.utf8)))
         files.append(File(path: "\(caRoot)/main.caml", data: Data(CAML.staticWallpaper.utf8)))
         files.append(File(path: "\(caRoot)/assets/lock.png", data: lockPNG))
-        files.append(File(path: "\(caRoot)/assets/home.png", data: lockPNG))
+        files.append(File(path: "\(caRoot)/assets/home.png", data: homePNG ?? lockPNG))
 
         return PasscodePoster(folderName: folder, posterID: id, displayName: displayName, files: files)
     }

@@ -19,6 +19,9 @@ targets:
           - TendiesMaker-Bridging-Header.h
       - path: TendiesMaker/Resources/GhostReference.jpg
         buildPhase: resources
+      - path: TendiesMaker/Resources/Devices
+        type: folder
+        buildPhase: resources
     dependencies:
       - sdk: FileProvider.framework
     info:
@@ -28,14 +31,14 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        NSPhotoLibraryUsageDescription: "РќСѓР¶РµРЅ РґРѕСЃС‚СѓРї Рє С„РѕС‚Рѕ, С‡С‚РѕР±С‹ РІС‹Р±СЂР°С‚СЊ РєР°СЂС‚РёРЅРєСѓ РґР»СЏ РѕР±РѕРµРІ РёР»Рё С‚РµРјСѓ СЌРєСЂР°РЅР° РєРѕРґ-РїР°СЂРѕР»СЏ."
-        NSPhotoLibraryAddUsageDescription: "РќСѓР¶РµРЅ РґРѕСЃС‚СѓРї, С‡С‚РѕР±С‹ СЃРѕС…СЂР°РЅРёС‚СЊ РіРѕС‚РѕРІС‹Рµ РѕР±РѕРё Tendies РІ РіР°Р»РµСЂРµСЋ."
-        NSMotionUsageDescription: "РќР°РєР»РѕРЅ Рё РІСЃС‚СЂСЏС…РёРІР°РЅРёРµ С‚РµР»РµС„РѕРЅР° РґРІРёРіР°СЋС‚ РїРёС‚РѕРјС†Р°."
+        NSPhotoLibraryUsageDescription: "Нужен доступ к фото, чтобы выбрать картинку для обоев или тему экрана код-пароля."
+        NSPhotoLibraryAddUsageDescription: "Нужен доступ, чтобы сохранить готовые обои Tendies в галерею."
+        NSMotionUsageDescription: "Наклон и встряхивание телефона двигают питомца."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tendiesmaker.app
         MARKETING_VERSION: "2.0.0"
-        CURRENT_PROJECT_VERSION: "6"
+        CURRENT_PROJECT_VERSION: "8"
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         SWIFT_OBJC_BRIDGING_HEADER: TendiesMaker/TendiesMaker-Bridging-Header.h

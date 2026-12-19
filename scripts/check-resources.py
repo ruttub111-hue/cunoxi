@@ -16,3 +16,23 @@ print(f'Ghost JPEG source present: {len(data)} bytes; SHA256 {digest}')
 project = root / 'TendiesMaker.xcodeproj/project.pbxproj'
 if project.exists() and 'GhostReference.jpg' not in project.read_text(encoding='utf-8'):
     raise SystemExit('Generated project has no GhostReference.jpg reference. Regenerate with the supplied project.yml.')
+
+# Device portraits must be bundled, not requested from the network at runtime.
+import json
+import struct
+portraits = root / 'TendiesMaker/Resources/Devices'
+entries = json.loads((portraits / 'catalog.json').read_text(encoding='utf-8'))
+required = {'iPhone XS', 'iPhone 11 Pro', 'iPhone 12 Pro', 'iPhone 13 Pro', 'iPhone 14 Pro', 'iPhone 15 Pro', 'iPhone 16 Pro', 'iPhone 17 Pro'}
+assert required <= {entry['model'] for entry in entries}, 'Missing a supplied reference model'
+assert len({entry['model'] for entry in entries}) == len(entries), 'Duplicate model'
+for entry in entries:
+    name = entry['file']
+    assert Path(name).name == name and '..' not in name, name
+    data = (portraits / name).read_bytes()
+    assert data.startswith(b'\x89PNG\r\n\x1a\n'), name
+    dimensions = struct.unpack('>II', data[16:24])
+    assert dimensions == (entry['width'], entry['height']), (name, dimensions)
+    assert hashlib.sha256(data).hexdigest() == entry['sha256'], name
+if project.exists():
+    assert 'Devices' in project.read_text(encoding='utf-8'), 'Regenerate Xcode project: Devices folder missing'
+print(f'Device portrait resources verified: {len(entries)} real images')

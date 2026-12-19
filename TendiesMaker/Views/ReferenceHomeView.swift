@@ -20,7 +20,8 @@ enum DeviceIdentity {
         "iPhone14,8": "iPhone 14 Plus", "iPhone15,2": "iPhone 14 Pro", "iPhone15,3": "iPhone 14 Pro Max",
         "iPhone15,4": "iPhone 15", "iPhone15,5": "iPhone 15 Plus", "iPhone16,1": "iPhone 15 Pro",
         "iPhone16,2": "iPhone 15 Pro Max", "iPhone17,3": "iPhone 16", "iPhone17,4": "iPhone 16 Plus",
-        "iPhone17,1": "iPhone 16 Pro", "iPhone17,2": "iPhone 16 Pro Max"
+        "iPhone17,1": "iPhone 16 Pro", "iPhone17,2": "iPhone 16 Pro Max",
+        "iPhone18,3": "iPhone 17", "iPhone18,1": "iPhone 17 Pro", "iPhone18,2": "iPhone 17 Pro Max"
     ]
     static var detectedName: String { models[hardware] ?? hardware }
 }
@@ -28,7 +29,7 @@ enum DeviceIdentity {
 struct ReferenceHomeView: View {
     @ObservedObject var projects: ProjectsStore
     @AppStorage("device.display.model") private var model = ""
-    @AppStorage("device.display.finish") private var finish = "Midnight"
+    @AppStorage("device.photo.revision") private var portraitRevision = 0
     @State private var destination: Destination?
     enum Destination: String, Identifiable {
         case wallpaper, passcode, settings, collections
@@ -59,7 +60,12 @@ struct ReferenceHomeView: View {
                     Text("Tendies Maker").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                 }.padding(16).padding(.bottom, 24)
             }
-            .background(Color.black)
+            .background {
+                ZStack(alignment: .topTrailing) {
+                    Color.black
+                    RadialGradient(colors: [.cyan.opacity(0.13), .clear], center: .topTrailing, startRadius: 0, endRadius: 330)
+                }.ignoresSafeArea()
+            }
             .navigationTitle("Tendies Maker")
             .navigationBarTitleDisplayMode(.inline)
             .fullScreenCover(item: $destination) { page in
@@ -82,11 +88,11 @@ struct ReferenceHomeView: View {
         LiquidGlassCard {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 18) {
-                    PhoneArtwork(finish: finish, model: model.isEmpty ? DeviceIdentity.detectedName : model).frame(width: 82, height: 128)
+                    DevicePortrait(model: model.isEmpty ? DeviceIdentity.detectedName : model).frame(width: 112, height: 146)
                     VStack(alignment: .leading, spacing: 7) {
                         Text(model.isEmpty ? DeviceIdentity.detectedName : model).font(.headline)
                         Text("iOS \(UIDevice.current.systemVersion)").foregroundStyle(.secondary)
-                        Text("Цвет: \(finish)").font(.subheadline).foregroundStyle(.secondary)
+                        Text("Цвет: \(DevicePortraitStore.finish(for: model.isEmpty ? DeviceIdentity.detectedName : model))").font(.subheadline).foregroundStyle(.secondary).id(portraitRevision)
                         Text(model.isEmpty ? "\(DeviceIdentity.hardware) · устройство" : "Модель для оформления")
                             .font(.caption2).foregroundStyle(.cyan).lineLimit(2)
                     }
@@ -120,66 +126,3 @@ struct ReferenceRow: View {
     }
 }
 
-struct PhoneArtwork: View {
-    let finish: String
-    var model = "iPhone 14"
-    static let finishes = ["Midnight", "Starlight", "Blue", "Purple", "Pink", "Red", "Natural Titanium"]
-    private var color: Color {
-        switch finish {
-        case "Starlight": return Color(white: 0.83)
-        case "Blue": return .blue
-        case "Purple": return .purple
-        case "Pink": return .pink
-        case "Red": return .red
-        case "Natural Titanium": return Color(red: 0.58, green: 0.55, blue: 0.5)
-        default: return Color(red: 0.16, green: 0.21, blue: 0.26)
-        }
-    }
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 15).fill(LinearGradient(colors: [color.opacity(0.65), color, .black], startPoint: .topLeading, endPoint: .bottomTrailing))
-            RoundedRectangle(cornerRadius: 15).stroke(.white.opacity(0.3), lineWidth: 1)
-            ZStack {
-                RoundedRectangle(cornerRadius: 12).fill(color.opacity(0.7)).frame(width: 39, height: 44)
-                VStack(spacing: 4) {
-                    lens.offset(x: -7)
-                    if !model.contains("SE") && !model.contains("XR") { lens.offset(x: 7) }
-                }
-                if model.contains("Pro") { lens.offset(x: 11, y: -7) }
-            }.padding(6)
-            Image(systemName: "apple.logo").foregroundStyle(.white.opacity(0.3)).frame(maxWidth: .infinity, maxHeight: .infinity)
-        }.shadow(color: .black.opacity(0.7), radius: 8, y: 5)
-    }
-    private var lens: some View {
-        Circle().fill(.black).frame(width: 16, height: 16)
-            .overlay(Circle().fill(Color.blue.opacity(0.4)).frame(width: 7, height: 7))
-            .overlay(Circle().stroke(.gray, lineWidth: 1))
-    }
-}
-
-struct DeviceAppearanceView: View {
-    @AppStorage("device.display.model") private var model = ""
-    @AppStorage("device.display.finish") private var finish = "Midnight"
-    var body: some View {
-        Form {
-            Section {
-                PhoneArtwork(finish: finish, model: model.isEmpty ? DeviceIdentity.detectedName : model).frame(width: 110, height: 170).frame(maxWidth: .infinity).padding()
-                Picker("Модель", selection: $model) {
-                    Text("Автоматически: \(DeviceIdentity.detectedName)").tag("")
-                    ForEach(Array(Set(DeviceIdentity.models.values)).sorted(), id: \.self) { Text($0).tag($0) }
-                }
-                Picker("Цвет", selection: $finish) {
-                    ForEach(PhoneArtwork.finishes, id: \.self) { Text($0).tag($0) }
-                }
-            } footer: {
-                Text("Модель определяется автоматически. Цвет выбери вручную. Эти настройки меняют карточку в приложении; силуэт телефона схематический.")
-            }
-            Section("Настоящее устройство") {
-                LabeledContent("Модель", value: DeviceIdentity.detectedName)
-                LabeledContent("Идентификатор", value: DeviceIdentity.hardware)
-                LabeledContent("iOS", value: UIDevice.current.systemVersion)
-            }
-            Button("Сбросить оформление") { model = ""; finish = "Midnight" }
-        }.navigationTitle("Цвет и модель").navigationBarTitleDisplayMode(.inline)
-    }
-}

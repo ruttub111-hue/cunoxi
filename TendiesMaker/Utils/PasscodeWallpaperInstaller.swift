@@ -22,7 +22,7 @@ enum PasscodeWallpaperInstaller {
     private static let standaloneStorePath = "/private/var/mobile/Library/Application Support/PosterBoard/PRBPosterExtensionDataStore"
     private static let applicationsRoot = "/private/var/mobile/Containers/Data/Application"
 
-    static func install(lockPNG: Data, pixelSize: CGSize, name: String = "Tendies Maker",
+    static func install(lockPNG: Data, homePNG: Data? = nil, pixelSize: CGSize, name: String = "Tendies Maker",
                         onStep: (String) -> Void) -> PasscodeWallpaperInstallResult {
         var result = PasscodeWallpaperInstallResult()
         func step(_ line: String) {
@@ -30,7 +30,7 @@ enum PasscodeWallpaperInstaller {
             onStep(line)
         }
 
-        guard let poster = PasscodePosterBuilder.make(lockPNG: lockPNG, pixelSize: pixelSize, name: name) else {
+        guard let poster = PasscodePosterBuilder.make(lockPNG: lockPNG, homePNG: homePNG, pixelSize: pixelSize, name: name) else {
             let message = "Не удалось собрать пакет обоев для PosterBoard."
             result.errorMessage = message
             step(message)

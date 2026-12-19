@@ -12,7 +12,7 @@ enum PasscodePhotoRenderer {
     static func wallpaperSize() -> CGSize {
         let bounds = UIScreen.main.nativeBounds.size
         guard bounds.width > 0, bounds.height > 0 else { return CGSize(width: 1320, height: 2868) }
-        return CGSize(width: max(bounds.width, bounds.height), height: min(bounds.width, bounds.height))
+        return CGSize(width: min(bounds.width, bounds.height), height: max(bounds.width, bounds.height))
     }
 
     /// Размер холста клавиатуры (сетка 3×4) по разрешению экрана. Таблица якорей
