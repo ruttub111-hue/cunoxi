@@ -632,6 +632,84 @@ final class CoreTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(size.height, size.width)
     }
 
+    @MainActor func testStudioKeepsKeysIndependentAndCombinedGesturesCompose() throws {
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 50, height: 50), format: format).image { c in
+            UIColor.red.setFill(); c.fill(CGRect(x: 0, y: 0, width: 50, height: 50))
+        }
+        let studio = PasscodeStudio()
+        studio.add(image, digit: "1")
+        studio.add(image, digit: "8")
+        let untouched = try XCTUnwrap(studio.snapshot.layers.first { $0.digit == "1" })
+        studio.beginGesture("move")
+        studio.gesture(move: CGSize(width: 20, height: 30))
+        studio.beginGesture("scale")
+        studio.gesture(scale: 1.5)
+        XCTAssertEqual(studio.selected?.transform.x, 20)
+        XCTAssertEqual(studio.selected?.transform.scale, 1.5)
+        studio.endGesture("scale")
+        studio.gesture(move: CGSize(width: 25, height: 35))
+        XCTAssertEqual(studio.selected?.transform.scale, 1.5)
+        studio.endGesture("move")
+        XCTAssertEqual(studio.snapshot.layers.first { $0.id == untouched.id }?.transform, untouched.transform)
+        let keys = StudioRenderer.keyPNGs(studio.snapshot, screen: CGSize(width: 1170, height: 2532))
+        XCTAssertEqual(Set(keys.keys), Set(["1", "8"]))
+        studio.undo()
+        XCTAssertEqual(studio.selected?.transform.x, 0)
+        studio.redo()
+        XCTAssertEqual(studio.selected?.transform.x, 25)
+    }
+
+    func testSnowIsAnimatedAndLoopIsSeamless() throws {
+        let data = ParticlesLayerData(style: .snow, density: 0.6, speed: 0.4)
+        let size = CGSize(width: 196, height: 426)
+        let first = try XCTUnwrap(ParticleSimulation.image(data: data, size: size, time: 1).pngData())
+        let later = try XCTUnwrap(ParticleSimulation.image(data: data, size: size, time: 2).pngData())
+        let loop = try XCTUnwrap(ParticleSimulation.image(data: data, size: size, time: 9).pngData())
+        XCTAssertNotEqual(first, later)
+        XCTAssertEqual(first, loop)
+    }
+
+    func testAnimatedPosterIncludesEveryFrameAndLoopInstructions() throws {
+        let motion = WallpaperMotion(lock: [Data([1]), Data([2])], home: [Data([3]), Data([4])], duration: 8)
+        let poster = try XCTUnwrap(PasscodePosterBuilder.make(lockPNG: Data([1]), motion: motion,
+            pixelSize: CGSize(width: 1170, height: 2532), name: "Snow"))
+        let main = try XCTUnwrap(poster.files.first { $0.path.hasSuffix("main.caml") }?.data)
+        let xml = try XCTUnwrap(String(data: main, encoding: .utf8))
+        XCTAssertTrue(XMLParser(data: main).parse())
+        XCTAssertTrue(xml.contains("CAKeyframeAnimation"))
+        XCTAssertTrue(xml.contains("repeatCount=\"inf\""))
+        XCTAssertTrue(xml.contains("duration=\"8.0\""))
+        for prefix in ["lock", "home"] {
+            for i in 0..<2 {
+                let file = "assets/\(prefix)-frame-\(i).jpg"
+                XCTAssertTrue(xml.contains(file))
+                XCTAssertTrue(poster.files.contains { $0.path.hasSuffix(file) })
+            }
+        }
+    }
+
+    func testPassthmExportImportUsesRealTelephonyLayout() throws {
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let png = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 30, height: 30), format: format).image { c in
+            UIColor.blue.setFill(); c.fill(CGRect(x: 0, y: 0, width: 30, height: 30))
+        }.pngData())
+        let file = try StudioThemeArchive.export(["1": png], language: "ru", bold: true)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let entries = ThemeZIP.read(try Data(contentsOf: file))
+        XCTAssertNotNil(entries["TelephonyUI-10/ru-1---white-bold.png"])
+        XCTAssertNotNil(entries["TelephonyUI-8/_big"])
+        let imported = try StudioThemeArchive.read(file)
+        XCTAssertEqual(Set(imported.keys), Set(["1"]))
+        XCTAssertEqual(StudioThemeArchive.normalizedLanguage("../ru/"), "ru")
+        XCTAssertTrue(ThemeZIP.read(Data([1, 2, 3])).isEmpty)
+    }
+
+    func testThemeZipSupportsDeflateArchives() throws {
+        let archive = try XCTUnwrap(Data(base64Encoded: "UEsDBBQAAAAIALJ2k111r/L6HQAAAMAAAAAJAAAAZW50cnkuYmluC0nNS8lMLVZwSU3LSSxJVUjLrCgpLUpVCBki4gBQSwECFAAUAAAACACydpNdda/y+h0AAADAAAAACQAAAAAAAAAAAAAAgAEAAAAAZW50cnkuYmluUEsFBgAAAAABAAEANwAAAEQAAAAAAA=="))
+        XCTAssertEqual(ThemeZIP.read(archive)["entry.bin"], Data(String(repeating: "Tendies Deflate fixture ", count: 8).utf8))
+    }
+
     private func pixels(_ image: CGImage) throws -> [UInt8] {
         var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
         let ok = bytes.withUnsafeMutableBytes { raw -> Bool in

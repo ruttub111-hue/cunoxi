@@ -38,7 +38,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tendiesmaker.app
         MARKETING_VERSION: "2.0.0"
-        CURRENT_PROJECT_VERSION: "8"
+        CURRENT_PROJECT_VERSION: "9"
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         SWIFT_OBJC_BRIDGING_HEADER: TendiesMaker/TendiesMaker-Bridging-Header.h

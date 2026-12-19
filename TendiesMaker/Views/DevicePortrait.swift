@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import ImageIO
 
 struct DevicePhoto: Decodable, Identifiable {
     let model: String
@@ -25,8 +26,11 @@ struct DevicePhoto: Decodable, Identifiable {
     var image: UIImage? {
         if let image = Self.imageCache.object(forKey: file as NSString) { return image }
         guard let url = Bundle.main.url(forResource: file, withExtension: nil, subdirectory: "Devices") else { return nil }
-        guard let image = UIImage(contentsOfFile: url.path) else { return nil }
-        Self.imageCache.setObject(image, forKey: file as NSString)
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 600, kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary) else { return nil }
+        let image = UIImage(cgImage: thumbnail)
+        Self.imageCache.totalCostLimit = 32 * 1024 * 1024
+        Self.imageCache.setObject(image, forKey: file as NSString, cost: thumbnail.width * thumbnail.height * 4)
         return image
     }
 }
@@ -72,7 +76,7 @@ struct DevicePortrait: View {
     var body: some View {
         VStack(spacing: 4) {
             ZStack {
-                Color.white
+                Color.clear
                 if let image = DevicePortraitStore.image(for: model) {
                     Image(uiImage: image).resizable().scaledToFit().padding(5)
                 } else {

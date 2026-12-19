@@ -33,6 +33,8 @@ for entry in entries:
     dimensions = struct.unpack('>II', data[16:24])
     assert dimensions == (entry['width'], entry['height']), (name, dimensions)
     assert hashlib.sha256(data).hexdigest() == entry['sha256'], name
+    assert entry.get('backgroundRemoved'), 'Cutout missing: ' + name
+    assert data[25] in (4, 6), 'PNG alpha channel missing: ' + name
 if project.exists():
     assert 'Devices' in project.read_text(encoding='utf-8'), 'Regenerate Xcode project: Devices folder missing'
 print(f'Device portrait resources verified: {len(entries)} real images')

@@ -19,6 +19,7 @@ struct LayerStackView: View {
     var isPlaying: Bool = true
     var renderingStill: Bool = false
     var mediaDirectory: URL? = nil
+    var particleTime: Double? = nil
 
     private var belowClockLayers: [WallpaperLayer] {
         layers.filter { !($0.photo?.renderAboveClock ?? false) }
@@ -87,7 +88,7 @@ struct LayerStackView: View {
         case .text:
             if let d = layer.text { TextLayerView(data: d) }
         case .particles:
-            if let d = layer.particles { ParticlesLayerView(data: d, canvasSize: size, isPlaying: isPlaying && !renderingStill) }
+            if let d = layer.particles { ParticlesLayerView(data: d, canvasSize: size, isPlaying: isPlaying && !renderingStill, fixedTime: particleTime) }
         case .brush:
             if let d = layer.brush { BrushLayerView(data: d, canvasSize: size) }
         case .photo:

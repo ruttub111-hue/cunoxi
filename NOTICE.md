@@ -33,3 +33,15 @@ Foundation, CoreImage, CoreGraphics, PhotosUI, AVKit, FileProvider и др.); о
 
 TendiesMaker не связан с Apple Inc. и авторами перечисленных проектов и не
 одобряется ими. Все названия и товарные знаки принадлежат их владельцам.
+
+
+## v8 editor/archive/animation references
+The native inline editor was implemented after studying the user-supplied screen recording of Swiss Knife.
+The .passthm directory and filename layout is based on `buildPassthmFile` in
+https://github.com/werpon2k16/swiss-knife/blob/main/Swiss%20Knife/Features/Passcode/Editor/PasscodeView%2BExportApply.swift
+(AGPL-3.0; project attribution retained). No additional exploit engines were imported.
+The contents CAKeyframeAnimation CAML layout was adapted from VideoHandler.swift in Pocket Poster,
+https://github.com/leminlimez/Pocket-Poster/blob/main/Pocket%20Poster/Controllers/VideoHandler.swift
+(GPL-3.0, leminlimez and contributors). The existing GPL-3.0 text is in LICENSES/GPL-3.0.txt.
+The aggregate remains distributed under the project's existing AGPL-3.0 license with full corresponding source.
+Device cutouts were edited using the built-in image_gen tool; source-photo attribution remains in Resources/Devices/catalog.json.

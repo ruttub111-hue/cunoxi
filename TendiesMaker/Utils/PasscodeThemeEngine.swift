@@ -54,7 +54,7 @@ final class PasscodeThemeEngine: ObservableObject {
     /// Применяет тему: PNG клавиш в TelephonyUI и (по желанию) обои в PosterBoard.
     /// - Parameter wallpaperSize: нативное разрешение экрана в пикселях (считается на главном потоке).
     func apply(photo: UIImage, settings rawSettings: PasscodePhotoSettings,
-               wallpaperSize: CGSize, installWallpaper: Bool = false, keyImages: [String: Data]? = nil) {
+               wallpaperSize: CGSize, installWallpaper: Bool = false, keyImages: [String: Data]? = nil, languages: [String] = PasscodeTelephony.standardLanguages, boldSuffixes: [String] = PasscodeTelephony.boldSuffixes) {
         guard !isBusy else { return }
         let settings = rawSettings.normalized()
         isBusy = true
@@ -82,6 +82,7 @@ final class PasscodeThemeEngine: ObservableObject {
                 wallpaperSize: wallpaperSize,
                 installWallpaper: installWallpaper,
                 keyImages: keyImages,
+                languages: languages, boldSuffixes: boldSuffixes,
                 onLog: logger,
                 onProgress: progressHandler
             )
@@ -92,9 +93,26 @@ final class PasscodeThemeEngine: ObservableObject {
     }
 
     /// Only explicitly supplied digits are written. No background or other keys are changed.
-    func applyKeyImages(_ images: [String: Data], screenSize: CGSize) {
+    func applyKeyImages(_ images: [String: Data], screenSize: CGSize, language: String = "ru", bold: Bool = true) {
         apply(photo: UIImage(), settings: .neutral, wallpaperSize: screenSize,
-              installWallpaper: false, keyImages: images)
+              installWallpaper: false, keyImages: images, languages: [StudioThemeArchive.normalizedLanguage(language)], boldSuffixes: bold ? ["", "-bold"] : [""])
+    }
+
+    nonisolated static func loadCurrentKeyImages(language: String) throws -> [String: UIImage] {
+        if let error = prepareBestEffort(onLog: { _ in }) { throw error }
+        let discovery = try discoverKeypadTargets(languages: [StudioThemeArchive.normalizedLanguage(language)], boldSuffixes: ["", "-bold"], onLog: { _ in })
+        var result: [String: UIImage] = [:]
+        for item in discovery.items where result[item.key] == nil {
+            let image = try? Hotd0gEngine.withAccess(path: item.path, createDir: false, requireWritable: false) { path -> UIImage? in
+                guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+                      ((attributes[.size] as? NSNumber)?.intValue ?? Int.max) <= 4 * 1024 * 1024,
+                      let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { return nil }
+                return UIImage(data: data)
+            }
+            if let image { result[item.key] = image }
+        }
+        guard !result.isEmpty else { throw NSError(domain: "Passcode", code: 404, userInfo: [NSLocalizedDescriptionKey: "Изображения в TelephonyUI не найдены. Открой системную клавиатуру код-пароля и повтори."]) }
+        return result
     }
 
     /// Восстанавливает оригинальные PNG из резервных копий и удаляет созданные нами файлы
@@ -377,6 +395,8 @@ final class PasscodeThemeEngine: ObservableObject {
     nonisolated static func runApply(photo: UIImage, settings: PasscodePhotoSettings,
                                      wallpaperSize: CGSize, installWallpaper: Bool,
                                      keyImages: [String: Data]? = nil,
+                                     languages: [String] = PasscodeTelephony.standardLanguages,
+                                     boldSuffixes: [String] = PasscodeTelephony.boldSuffixes,
                                      onLog: (String) -> Void, onProgress: (Double) -> Void) -> PasscodeThemeApplyResult {
         var result = PasscodeThemeApplyResult()
         result.wallpaperRequested = installWallpaper
@@ -430,8 +450,8 @@ final class PasscodeThemeEngine: ObservableObject {
         // 2. Клавиатура TelephonyUI.
         result.keypadAttempted = true
         do {
-            let discovery = try discoverKeypadTargets(languages: PasscodeTelephony.standardLanguages,
-                                                      boldSuffixes: PasscodeTelephony.boldSuffixes,
+            let discovery = try discoverKeypadTargets(languages: languages,
+                                                      boldSuffixes: boldSuffixes,
                                                       onLog: onLog)
             let items = discovery.items.filter { keyPNGs[$0.key] != nil }
             result.total = items.count

@@ -421,7 +421,7 @@ struct EditorView: View {
                 .buttonStyle(.bordered)
                 .tint(.white.opacity(0.6))
 
-                Text("«Применить обои» добавляет созданные обои в PosterBoard и открывает его галерею. Там выбери проект по названию. Сохраняются статичные кадры экрана блокировки и домашнего экрана; анимация и AOD в этот способ применения не входят. Копия остаётся в коллекции.")
+                Text("«Применить обои» добавляет созданные обои в PosterBoard и открывает его галерею. Там выбери проект по названию. Снег и другие частицы передаются как циклическая анимация. В AOD и при энергосбережении воспроизведением управляет iOS. Копия остаётся в коллекции.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -537,7 +537,9 @@ struct EditorView: View {
         Task { @MainActor in
             defer { isCapturing = false }
             do {
-                let captured = try await collection.capture(snapshot)
+                let captured = try await collection.capture(snapshot, includeMotion: true) { progress in
+                    wallpaperStatus = "Собираю анимацию: \(Int(progress * 100))%"
+                }
                 wallpaperStatus = "Добавляю в PosterBoard…"
                 let result = await Task.detached(priority: .userInitiated) {
                     ProjectWallpaperApplication.install(captured)
@@ -545,7 +547,7 @@ struct EditorView: View {
                 posterInstalled = result.installed
                 if result.installed {
                     wallpaperMessage = result.posterOpened
-                        ? "В PosterBoard выбери «\(captured.name)». Обои добавлены в галерею; их выбор подтверждается там."
+                        ? "В PosterBoard выбери «\(captured.name)» (для снега — вариант «· анимация»). Обои добавлены в галерею; их выбор подтверждается там."
                         : "Обои «\(captured.name)» добавлены. Открой Настройки → Обои и выбери их в галерее. PosterBoard автоматически открыть не удалось."
                 } else {
                     wallpaperMessage = (result.errorMessage ?? "Не удалось добавить обои в PosterBoard.")

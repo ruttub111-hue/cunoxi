@@ -1,277 +1,295 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct PasscodeView: View {
+    var onClose: (() -> Void)? = nil
+    @StateObject private var studio = PasscodeStudio()
     @StateObject private var engine = PasscodeThemeEngine()
     @AppStorage("device.display.model") private var displayModel = ""
-    @AppStorage("passcode.preview.bold") private var bold = false
-    @AppStorage("passcode.preview.language") private var language = "ru"
-    @State private var keys: [String: PasscodeArtwork] = [:]
-    @State private var background: PasscodeArtwork?
-    @State private var previewKeys: [String: UIImage] = [:]
-    @State private var previewBackground: UIImage?
-    @State private var revision = 0
-    @State private var loaded = false
-    @State private var rendering = false
-    @State private var working = false
-    @State private var loadingPhoto = false
-    @State private var selected = "1"
-    @State private var guides = true
+    @AppStorage("studio.language") private var language = "ru"
+    @AppStorage("studio.customLanguage") private var customLanguage = "ru"
+    @AppStorage("studio.bold") private var bold = false
     @State private var customResolution = false
-    @State private var exportWidth = 1170
-    @State private var exportHeight = 2532
-    @State private var message: String?
+    @State private var width = 1170
+    @State private var height = 2532
     @State private var photoRequest: PhotoRequest?
-    @State private var crop: CropRequest?
-    @State private var queuedCrop: CropRequest?
-    @State private var pickerOpen = false
+    @State private var showLayers = false
+    @State private var showCatalog = false
+    @State private var importing = false
     @State private var share: ShareRequest?
+    @State private var working = false
+    @State private var loading = false
+    @State private var message: String?
+    @State private var confirmDelete = false
     @State private var confirmRestore = false
-    private static let draftQueue = DispatchQueue(label: "com.tendiesmaker.passcode-draft")
+    @State private var askLanguage = false
+    @State private var restored = false
     private struct PhotoRequest: Identifiable { let id = UUID(); let digit: String? }
-    private struct CropRequest: Identifiable { let id = UUID(); let digit: String?; let artwork: PasscodeArtwork }
     private struct ShareRequest: Identifiable { let id = UUID(); let url: URL }
-    private var busy: Bool { working || engine.isBusy || loadingPhoto }
-
+    private var busy: Bool { working || loading || engine.isBusy }
+    private var target: CGSize { customResolution ? CGSize(width: CGFloat(width), height: CGFloat(height)) : PasscodePhotoRenderer.wallpaperSize() }
+    private var activeLanguage: String { StudioThemeArchive.normalizedLanguage(language == "custom" ? customLanguage : language) }
+    private let languages = [("Русский (RU)", "ru"), ("Английский (EN)", "en"), ("Китайский (ZH)", "zh"), ("Испанский (ES)", "es"), ("Хинди (HI)", "hi"), ("Арабский (AR)", "ar"), ("Французский (FR)", "fr"), ("Бенгальский (BN)", "bn"), ("Португальский (PT)", "pt"), ("Урду (UR)", "ur")]
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    intro
+                VStack(alignment: .leading, spacing: 24) {
+                    catalogCard
+                    if !studio.layers.isEmpty {
+                        PanelSection(title: "УПРАВЛЕНИЕ СЛОЯМИ") {
+                            Button { showLayers = true } label: {
+                                HStack { Image(systemName: "square.3.layers.3d").foregroundStyle(.cyan); Text("Слои").foregroundStyle(.white); Spacer(); Text("\(studio.layers.count)").font(.caption).padding(6).background(.white.opacity(0.06), in: Capsule()); Image(systemName: "chevron.right").foregroundStyle(.secondary) }
+                            }.padding(.vertical, 7)
+                        }
+                    }
                     previewCard
-                    backgroundCard
-                    keyCard
-                    settingsCard
                     actionsCard
-                    Text("Tendies Maker · оформление экрана код-пароля")
-                        .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
-                    Text("hotd0g / GPL-3.0 · swiss-knife / AGPL-3.0 · PosterLab / MIT. Лицензии сохранены в исходниках.")
-                        .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Text("Tendies Maker · SwiftUI / UIKit").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                 }.padding(16).padding(.bottom, 30)
-            }
-            .background(Color.black)
-            .navigationTitle("Кастомизация пароля").navigationBarTitleDisplayMode(.inline)
-            .sheet(item: $photoRequest, onDismiss: {
-                pickerOpen = false
-                if let pending = queuedCrop { crop = pending; queuedCrop = nil }
-            }) { request in
-                PhotoPicker(onLoading: { loadingPhoto = true }, onFailure: {
-                    loadingPhoto = false; message = $0
-                }) { image in
-                    loadingPhoto = false
-                    let next = CropRequest(digit: request.digit, artwork: PasscodeArtwork(image: image))
-                    if pickerOpen { queuedCrop = next } else { crop = next }
-                }
-            }
-            .sheet(item: $crop) { request in
-                PasscodeCropEditor(image: request.artwork.image, digit: request.digit,
-                    background: previewBackground, keys: previewKeys, initial: request.artwork.settings) { artwork in
-                    if let digit = request.digit { keys[digit] = artwork; selected = digit }
-                    else { background = artwork }
-                    changed()
-                }
-            }
-            .sheet(item: $share) { ActivityView(items: [$0.url]) }
-            .alert("Tendies Maker", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-                Button("ОК") { message = nil }
-            } message: { Text(message ?? "") }
-            .confirmationDialog("Восстановить оригиналы?", isPresented: $confirmRestore, titleVisibility: .visible) {
-                Button("Восстановить системные клавиши", role: .destructive) { engine.restore() }
-            } message: { Text("Используется сохранённая резервная копия. Черновик твоего оформления останется в приложении.") }
-            .task {
-                guard !loaded else { return }
-                loaded = true
-                let draft = PasscodeDraftStore.load()
-                keys = draft.keys; background = draft.background; revision += 1
-                engine.refreshBackupStats()
-            }
-            .task(id: revision) { await updatePreview() }
-        }
-    }
-
-    private var intro: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "lock.square.stack.fill").font(.title2).foregroundStyle(.cyan)
-                .frame(width: 50, height: 50).background(.cyan.opacity(0.13), in: RoundedRectangle(cornerRadius: 16))
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Твой экран. Твои фотографии.").font(.headline)
-                Text("Целый фон и отдельное фото для каждой клавиши").font(.caption).foregroundStyle(.secondary)
-            }
-        }.padding(.top, 8)
-    }
-    private var previewCard: some View {
-        LiquidGlassCard {
-            VStack(spacing: 16) {
-                HStack {
-                    Text("Интерактивное превью").font(.headline)
-                    Spacer()
-                    Text(displayModel.isEmpty ? DeviceIdentity.detectedName : displayModel)
-                        .font(.caption2.weight(.semibold)).padding(7).background(.white.opacity(0.07), in: Capsule())
-                }
-                PasscodeScene(background: previewBackground, keys: previewKeys, selected: selected,
-                    guides: guides, bold: bold, russian: language == "ru", onKey: { digit in
-                        selected = digit; choosePhoto(digit: digit)
-                    }).frame(maxWidth: 270).frame(maxWidth: .infinity)
-                    .disabled(busy || rendering)
-                if rendering || loadingPhoto { ProgressView(loadingPhoto ? "Загружаю фото…" : "Обновляю превью…") }
-                Toggle("Показывать цифры поверх фото", isOn: $guides).font(.subheadline)
-                Text("Коснись кружка, чтобы выбрать фото именно для этой цифры. Сетка в превью служит ориентиром; расположение системных клавиш может отличаться.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-    private var backgroundCard: some View {
-        PanelSection(title: "Целое фото фона") {
-            Button { choosePhoto(digit: nil) } label: {
-                ReferenceRow(title: background == nil ? "Выбрать фон" : "Заменить фон", subtitle: "Фото не нарезается и не заполняет кружки", icon: "photo.fill", color: .cyan)
-            }
-            if let background {
-                Divider()
-                Button("Кадрировать фон", systemImage: "crop.rotate") { crop = CropRequest(digit: nil, artwork: background) }
-                Button("Применить фото как обои", systemImage: "photo.badge.checkmark") { Task { await applyBackground() } }
-                Text("Откроется PosterBoard: выбери добавленные обои «Tendies — фон код-пароля». Клавиши применяются отдельной кнопкой ниже.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Button("Убрать фон из черновика", role: .destructive) { self.background = nil; changed() }
-            }
-        }.disabled(busy || rendering)
-    }
-    private var keyCard: some View {
-        PanelSection(title: "Клавиша \(selected)") {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 9) {
-                    ForEach(PasscodeKeypadLayout.keyOrder, id: \.self) { digit in
-                        Button { selected = digit } label: {
-                            Text(digit).font(.headline).frame(width: 36, height: 40)
-                                .foregroundStyle(selected == digit ? Color.black : Color.white)
-                                .background(selected == digit ? Color.cyan : Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
-                                .overlay(alignment: .bottom) { if keys[digit] != nil { Circle().fill(selected == digit ? .black : .cyan).frame(width: 4, height: 4).padding(.bottom, 3) } }
-                        }.buttonStyle(.plain)
+            }.background(Color.black).navigationTitle("Кастомизация пароля").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    if let onClose {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button(action: onClose) { Image(systemName: "chevron.left").font(.system(size: 20, weight: .semibold)).foregroundStyle(.white).frame(width: 38, height: 38).background(Color(white: 0.1), in: Circle()) }.disabled(busy)
+                        }
                     }
                 }
-            }
-            Button { choosePhoto(digit: selected) } label: {
-                ReferenceRow(title: "Фото для \(selected)", subtitle: "Другие кружки останутся без изменений", icon: "plus.circle.fill", color: .blue)
-            }
-            if let source = keys[selected] {
-                Divider()
-                Button("Редактировать фото клавиши", systemImage: "slider.horizontal.3") {
-                    crop = CropRequest(digit: selected, artwork: source)
+                .sheet(item: $photoRequest) { request in
+                    PhotoPicker(onLoading: { loading = true }, onFailure: { loading = false; message = $0 }) { image in
+                        loading = false; studio.add(image, digit: request.digit)
+                    }
                 }
-                Button("Убрать фото из черновика", role: .destructive) { keys.removeValue(forKey: selected); changed() }
-                Text("Убрать из черновика не восстанавливает уже применённую клавишу. Для отката используй «Восстановить оригиналы».")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-        }.disabled(busy || rendering)
+                .sheet(isPresented: $showLayers) { layersSheet }
+                .sheet(isPresented: $showCatalog) { catalogSheet }
+                .sheet(item: $share) { ActivityView(items: [$0.url]) }
+                .fileImporter(isPresented: $importing, allowedContentTypes: [.data, .archive, .item]) { result in
+                    switch result {
+                    case .success(let url): Task { await importTheme(url) }
+                    case .failure(let error): message = error.localizedDescription
+                    }
+                }
+                .alert("Tendies Maker", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+                    Button("ОК") { message = nil }
+                } message: { Text(message ?? "") }
+                .alert("Код языка темы", isPresented: $askLanguage) {
+                    TextField("Например: uk", text: $customLanguage).textInputAutocapitalization(.never)
+                    Button("Сохранить") { customLanguage = StudioThemeArchive.normalizedLanguage(customLanguage) }
+                    Button("Отмена", role: .cancel) { language = "ru" }
+                } message: { Text("Код используется в именах PNG, а язык системных надписей выбирается в настройках iOS.") }
+                .onChange(of: studio.storageError) { _, value in if let value { message = value } }
+                .onChange(of: language) { _, value in if value == "custom" { askLanguage = true } }
+                .confirmationDialog("Удалить все слои?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                    Button("Удалить всё", role: .destructive) { studio.deleteAll() }
+                }
+                .confirmationDialog("Восстановить оригинальные системные файлы?", isPresented: $confirmRestore, titleVisibility: .visible) {
+                    Button("Восстановить", role: .destructive) { engine.restore() }
+                }
+                .task {
+                    guard !restored else { return }; restored = true
+                    studio.restoreDraft(); engine.refreshBackupStats()
+                }
+        }
     }
-    private var settingsCard: some View {
-        PanelSection(title: "Настройки превью и экспорта") {
-            Picker("Язык превью", selection: $language) { Text("Русский").tag("ru"); Text("English").tag("en") }
-            Toggle("Жирные цифры в превью", isOn: $bold)
-            Text("Системные цифры и подписи рисует iOS. Эти два параметра относятся к предпросмотру.").font(.caption).foregroundStyle(.secondary)
+    private var catalogCard: some View {
+        PanelSection(title: "Каталог и ресурсы") {
+            row("Каталог тем пароля", icon: "square.grid.2x2.fill", color: .blue) { showCatalog = true }
             Divider()
-            Toggle("Своё разрешение экспорта", isOn: $customResolution)
-            if customResolution {
-                Stepper("Ширина: \(exportWidth) px", value: $exportWidth, in: 640...2048, step: 10)
-                Stepper("Высота: \(exportHeight) px", value: $exportHeight, in: 960...4096, step: 10)
+            row("Импорт темы .passthm", icon: "square.and.arrow.down.fill", color: .indigo) { importing = true }
+            Divider()
+            row("Загрузить текущие из TelephonyUI", icon: "rectangle.portrait.and.arrow.right", color: .green) { Task { await loadCurrent() } }
+            Divider()
+            row("Добавить изображение", icon: "photo.badge.plus.fill", color: .cyan) {
+                photoRequest = PhotoRequest(digit: studio.snapshot.mode == .circles ? studio.selected?.digit ?? "1" : nil)
             }
+            Divider()
+            row(studio.snapshot.mode == .image ? "Перейти в режим кружков" : "Перейти в режим изображения", icon: "circle.grid.3x3.fill", color: .cyan) { studio.switchMode() }
         }.disabled(busy)
+    }
+    private var previewCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Интерактивное превью").font(.headline).foregroundStyle(.secondary)
+                Spacer()
+                Text(customResolution ? "Кастом" : (displayModel.isEmpty ? DeviceIdentity.detectedName : displayModel))
+                    .font(.caption2.bold()).padding(.horizontal, 10).padding(.vertical, 5).background(Color(white: 0.13), in: Capsule())
+            }
+            LiquidGlassCard {
+                VStack(spacing: 17) {
+                    Toggle("Кастомное разрешение (res)", isOn: $customResolution).font(.subheadline.weight(.semibold))
+                    if customResolution {
+                        Stepper("Ширина: \(width) px", value: $width, in: 640...2048, step: 10)
+                        Stepper("Высота: \(height) px", value: $height, in: 960...4096, step: 10)
+                        Text("Размер PNG клавиш для экспорта и применения; системная геометрия клавиатуры не перемещается.").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if !studio.layers.isEmpty {
+                        Divider()
+                        if studio.snapshot.mode == .image {
+                            Toggle("Растянуть", isOn: Binding(get: { studio.snapshot.stretched }, set: { studio.checkpoint(); studio.snapshot.stretched = $0; studio.changed() }))
+                        } else {
+                            Toggle("Выключить обрезку", isOn: Binding(get: { studio.snapshot.unclip }, set: { studio.checkpoint(); studio.snapshot.unclip = $0; studio.changed() }))
+                        }
+                        Button {
+                            if studio.snapshot.mode == .image { studio.slice() } else { studio.flattenToImage() }
+                        } label: {
+                            Label(studio.snapshot.mode == .image ? "Нарезать на кружочки" : "Превратить в изображение", systemImage: studio.snapshot.mode == .image ? "circle.grid.3x3.fill" : "rectangle.fill")
+                                .font(.subheadline.bold()).frame(maxWidth: .infinity).padding(.vertical, 7)
+                        }.buttonStyle(.borderedProminent).tint(.cyan)
+                    }
+                    Divider()
+                    StudioCanvas(studio: studio) { digit in photoRequest = PhotoRequest(digit: digit) }
+                        .frame(maxWidth: 250).frame(maxWidth: .infinity).padding(.vertical, 6).allowsHitTesting(!busy)
+                    if !studio.layers.isEmpty {
+                        Divider()
+                        Button { withAnimation(.easeInOut(duration: 0.2)) { studio.editing.toggle() } } label: {
+                            HStack { Text("Редактировать").font(.headline); Spacer(); Image(systemName: studio.editing ? "chevron.down" : "chevron.right").font(.subheadline.bold()) }.foregroundStyle(.white).padding(.vertical, 5)
+                        }
+                        if studio.editing { inlineControls }
+                    }
+                }
+            }.disabled(busy)
+        }
+    }
+    private var inlineControls: some View {
+        VStack(spacing: 18) {
+            Divider()
+            HStack {
+                Text("Панель управления").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                let t = studio.selected?.transform ?? .identity
+                Text(String(format: "X: %.0f Y: %.0f · %.2f× · %.0f°", t.x, t.y, t.scale, t.angle))
+                    .font(.system(size: 9, weight: .semibold, design: .monospaced)).padding(6).background(.white.opacity(0.07), in: Capsule())
+            }
+            StudioTrackpad(studio: studio).disabled(studio.selected == nil)
+            HStack(spacing: 10) {
+                Button { studio.undo() } label: { Image(systemName: "arrow.uturn.backward").frame(maxWidth: .infinity).padding(9) }.disabled(studio.undoCount == 0)
+                Button { studio.redo() } label: { Image(systemName: "arrow.uturn.forward").frame(maxWidth: .infinity).padding(9) }.disabled(studio.redoCount == 0)
+            }.buttonStyle(.bordered).tint(.gray)
+            Divider()
+            Toggle("Редактировать все слои", isOn: $studio.editAll)
+            HStack { Text("Прозрачность"); Spacer(); Text("\(Int((studio.selected?.transform.opacity ?? 1) * 100))%").foregroundStyle(.secondary) }
+            Slider(value: Binding(get: { studio.selected?.transform.opacity ?? 1 }, set: { studio.setOpacity($0) }), in: 0...1,
+                onEditingChanged: { active in if active { studio.beginGesture() } else { studio.endGesture() } }).disabled(studio.selected == nil)
+            Button { studio.resetTransform() } label: { Label("Сбросить калибровку", systemImage: "arrow.counterclockwise").frame(maxWidth: .infinity).padding(8) }.buttonStyle(.bordered).tint(.orange)
+            Button(role: .destructive) { confirmDelete = true } label: { Label("Удалить всё", systemImage: "trash").frame(maxWidth: .infinity).padding(8) }.buttonStyle(.bordered)
+        }
     }
     private var actionsCard: some View {
         PanelSection(title: "Действия") {
-            Button { Task { await applyKeys() } } label: {
-                ReferenceRow(title: "Применить клавиши", subtitle: "Только выбранные цифры: \(keys.count) из 10", icon: "paintpalette.fill", color: .blue)
-            }.disabled(keys.isEmpty || busy || rendering)
+            Picker("Язык код-пароля", selection: $language) {
+                ForEach(languages.indices, id: \.self) { i in Text(languages[i].0).tag(languages[i].1) }
+                Text("Свой код…").tag("custom")
+            }
             Divider()
-            Button { Task { await exportTheme() } } label: {
-                ReferenceRow(title: "Экспорт темы .zip", subtitle: "Целый фон, PNG отдельных клавиш и настройки", icon: "shippingbox.fill", color: .purple)
-            }.disabled((keys.isEmpty && background == nil) || busy || rendering)
+            Toggle("Жирный шрифт", isOn: $bold)
+            Text("Определяет набор файлов темы. Язык и вид системных подписей контролирует iOS.").font(.caption).foregroundStyle(.secondary)
             Divider()
-            Button { confirmRestore = true } label: {
-                ReferenceRow(title: "Восстановить оригиналы", subtitle: "Вернуть сохранённые системные файлы", icon: "arrow.uturn.backward", color: .orange)
-            }.disabled(busy)
-            if working { ProgressView("Подготавливаю…") }
+            row("Применить код-пароль", icon: "paintpalette.fill", color: .blue) { Task { await applyKeys() } }.disabled(studio.layers.isEmpty || busy)
+            Divider()
+            row("Скомпилировать .passthm", icon: "shippingbox.fill", color: .purple) { Task { await exportTheme() } }.disabled(studio.layers.isEmpty || busy)
+            if studio.snapshot.mode == .image, !studio.layers.isEmpty {
+                Divider()
+                row("Применить изображение как обои", icon: "photo.fill", color: .cyan) { Task { await applyBackground() } }.disabled(busy)
+            }
+            Divider()
+            row("Восстановить оригинал системы", icon: "arrow.uturn.backward", color: .orange) { confirmRestore = true }.disabled(busy)
+            if busy { ProgressView(loading ? "Загружаю изображение…" : "Подготавливаю…") }
             if engine.isBusy { ProgressView(value: engine.progress); Text(engine.statusLine).font(.caption).foregroundStyle(.secondary) }
-            if let summary = engine.summary { Text(summary).font(.footnote).foregroundStyle(engine.errorMessage == nil ? .green : .orange) }
+            if let summary = engine.summary { Text(summary).font(.footnote).foregroundStyle(engine.errorMessage == nil ? Color.green : Color.orange) }
             if let error = engine.errorMessage { Text(error).font(.caption).foregroundStyle(.orange).textSelection(.enabled) }
-            if !engine.logLines.isEmpty {
-                DisclosureGroup("Подробности применения") {
-                    Text(engine.logLines.joined(separator: "\n")).font(.system(size: 10, design: .monospaced)).textSelection(.enabled)
+            if !engine.logLines.isEmpty { DisclosureGroup("Подробности") { Text(engine.logLines.joined(separator: "\n")).font(.system(size: 10, design: .monospaced)).textSelection(.enabled) } }
+        }
+    }
+    private func row(_ title: String, icon: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).foregroundStyle(.white).frame(width: 30, height: 32).background(color.gradient, in: RoundedRectangle(cornerRadius: 8))
+                Text(title).foregroundStyle(color == .orange ? .orange : .white).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 7).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+    private var layersSheet: some View {
+        NavigationStack {
+            List {
+                ForEach(studio.layers.reversed()) { layer in
+                    HStack {
+                        Image(uiImage: layer.image).resizable().scaledToFit().frame(width: 48, height: 48)
+                        VStack(alignment: .leading) {
+                            Text(layer.digit.map { "Клавиша \($0)" } ?? "Изображение")
+                            Text(layer.id == studio.snapshot.selected ? "Выбран" : "Нажми для выбора").font(.caption).foregroundStyle(.secondary)
+                        }.onTapGesture { studio.select(layer.id); showLayers = false }
+                        Spacer()
+                        Menu {
+                            Button("Выбрать") { studio.select(layer.id); showLayers = false }
+                            Button(layer.hidden ? "Показать" : "Скрыть") { studio.toggleHidden(layer.id) }
+                            Button("Дублировать") { studio.duplicate(layer.id) }
+                            Button("Выше") { studio.move(layer.id, by: 1) }
+                            Button("Ниже") { studio.move(layer.id, by: -1) }
+                            Button("Удалить", role: .destructive) { studio.delete(layer.id) }
+                        } label: { Image(systemName: "ellipsis.circle").font(.title2) }
+                    }
                 }
+            }.navigationTitle("Слои").toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { showLayers = false } } }
+        }
+    }
+    private var catalogSheet: some View {
+        NavigationStack {
+            List {
+                Button("Пустая сетка кружков") { studio.deleteAll(); studio.snapshot.mode = .circles; studio.changed(); showCatalog = false }
+                Button("Голубой градиент") { addGradient(.systemBlue, .systemTeal) }
+                Button("Пурпурный градиент") { addGradient(.systemPurple, .systemPink) }
+                Text("Встроенные заготовки. Свои темы можно загрузить через импорт .passthm.").font(.caption).foregroundStyle(.secondary)
+            }.navigationTitle("Каталог тем").toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { showCatalog = false } } }
+        }
+    }
+    private func addGradient(_ first: UIColor, _ second: UIColor) {
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let image = UIGraphicsImageRenderer(size: StudioRenderer.canvas, format: format).image { c in
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [first.cgColor, second.cgColor] as CFArray, locations: [0, 1]) {
+                c.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 915, y: 1148), options: [])
             }
         }
-    }
-
-    private func choosePhoto(digit: String?) {
-        guard !busy else { return }
-        pickerOpen = true; photoRequest = PhotoRequest(digit: digit)
-    }
-    private func changed() {
-        revision += 1
-        let keys = keys; let background = background
-        Self.draftQueue.async {
-            do { try PasscodeDraftStore.save(keys: keys, background: background) }
-            catch { DispatchQueue.main.async { message = "Черновик не сохранился: \(error.localizedDescription)" } }
-        }
-    }
-    @MainActor private func updatePreview() async {
-        rendering = true
-        let sources = keys; let backdrop = background
-        let result = await Task.detached(priority: .userInitiated) { () -> ([String: UIImage], UIImage?) in
-            let size = CGSize(width: 540, height: 1170)
-            return (IndependentKeyRenderer.render(sources, screen: size).compactMapValues { UIImage(data: $0) },
-                    IndependentKeyRenderer.background(backdrop, screen: size))
-        }.value
-        guard !Task.isCancelled else { return }
-        previewKeys = result.0; previewBackground = result.1; rendering = false
+        studio.add(image, digit: nil); showCatalog = false
     }
     @MainActor private func applyKeys() async {
-        guard !busy, !keys.isEmpty else { return }
-        working = true
-        let sources = keys; let size = PasscodePhotoRenderer.wallpaperSize()
-        let data = await Task.detached(priority: .userInitiated) { IndependentKeyRenderer.render(sources, screen: size) }.value
+        guard !busy else { return }; working = true
+        let snapshot = studio.snapshot; let size = target
+        let pngs = await Task.detached(priority: .userInitiated) { StudioRenderer.keyPNGs(snapshot, screen: size) }.value
         working = false
-        guard data.count == sources.count else { message = "Не удалось подготовить все выбранные клавиши. Изменения не применены."; return }
-        engine.applyKeyImages(data, screenSize: size)
-    }
-    @MainActor private func applyBackground() async {
-        guard !busy, let source = background else { return }
-        working = true
-        defer { working = false }
-        let size = PasscodePhotoRenderer.wallpaperSize()
-        let result = await Task.detached(priority: .userInitiated) { () -> PasscodeWallpaperInstallResult in
-            guard let png = IndependentKeyRenderer.background(source, screen: size)?.pngData() else {
-                var result = PasscodeWallpaperInstallResult(); result.errorMessage = "Не удалось отрисовать фон."; return result
-            }
-            return PasscodeWallpaperInstaller.install(lockPNG: png, pixelSize: size,
-                name: "Tendies — фон код-пароля", onStep: { _ in })
-        }.value
-        message = result.installed
-            ? (result.posterOpened ? "Фон добавлен. Выбери его в PosterBoard." : "Фон добавлен. Открой Настройки → Обои и выбери «Tendies — фон код-пароля».")
-            : (result.errorMessage ?? "Не удалось добавить фон.")
+        guard !pngs.isEmpty else { message = "Добавь изображение или фото кружка."; return }
+        engine.applyKeyImages(pngs, screenSize: size, language: activeLanguage, bold: bold)
     }
     @MainActor private func exportTheme() async {
-        guard !busy else { return }
-        working = true
-        defer { working = false }
-        let sources = keys; let backdrop = background
-        let size = customResolution ? CGSize(width: CGFloat(exportWidth), height: CGFloat(exportHeight)) : PasscodePhotoRenderer.wallpaperSize()
-        let url: URL? = await Task.detached(priority: .userInitiated) {
-            let pngs = IndependentKeyRenderer.render(sources, screen: size)
-            guard pngs.count == sources.count else { return nil }
-            let zip = SimpleZip()
-            for (key, data) in pngs { zip.add(name: "keys/\(key).png", data: data) }
-            if backdrop != nil {
-                guard let png = IndependentKeyRenderer.background(backdrop, screen: size)?.pngData() else { return nil }
-                zip.add(name: "wallpaper.png", data: png)
-            }
-            do {
-                zip.add(name: "key-settings.json", data: try JSONEncoder().encode(sources.mapValues { $0.settings }))
-                if let backdrop { zip.add(name: "background-settings.json", data: try JSONEncoder().encode(backdrop.settings)) }
-                zip.add(name: "README.txt", data: Data("Tendies theme v2. Each keys/<digit>.png belongs only to that digit. wallpaper.png is a full background. This ZIP is an artwork export; it is not .passthm and cannot be imported as .tendies.".utf8))
-                let file = FileManager.default.temporaryDirectory.appendingPathComponent("Tendies-\(UUID().uuidString).zip")
-                try zip.finalize().write(to: file, options: .atomic); return file
-            } catch { return nil }
+        guard !busy else { return }; working = true; defer { working = false }
+        let snapshot = studio.snapshot; let size = target; let lang = activeLanguage; let bold = bold
+        let result: URL? = await Task.detached(priority: .userInitiated) {
+            try? StudioThemeArchive.export(StudioRenderer.keyPNGs(snapshot, screen: size), language: lang, bold: bold)
         }.value
-        if let url { share = ShareRequest(url: url) } else { message = "Экспорт не удался. Попробуй меньшее разрешение." }
+        if let result { share = ShareRequest(url: result) } else { message = "Не удалось собрать тему." }
+    }
+    @MainActor private func importTheme(_ url: URL) async {
+        guard !busy else { return }; working = true; defer { working = false }
+        let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let keys = try await Task.detached(priority: .userInitiated) { try StudioThemeArchive.read(url) }.value
+            studio.replaceWithKeys(keys)
+        } catch { message = error.localizedDescription }
+    }
+    @MainActor private func loadCurrent() async {
+        guard !busy else { return }; working = true; defer { working = false }
+        let lang = activeLanguage
+        do { let keys = try await Task.detached(priority: .userInitiated) { try PasscodeThemeEngine.loadCurrentKeyImages(language: lang) }.value; studio.replaceWithKeys(keys) }
+        catch { message = error.localizedDescription }
+    }
+    @MainActor private func applyBackground() async {
+        guard !busy else { return }; working = true; defer { working = false }
+        let snapshot = studio.snapshot; let size = PasscodePhotoRenderer.wallpaperSize()
+        let result = await Task.detached(priority: .userInitiated) { () -> PasscodeWallpaperInstallResult in
+            guard let image = StudioRenderer.image(snapshot, size: StudioRenderer.canvas),
+                  let png = PasscodePhotoRenderer.wallpaper(base: image, settings: PasscodePhotoSettings(fit: .fit), targetSize: size)?.pngData() else { return PasscodeWallpaperInstallResult() }
+            return PasscodeWallpaperInstaller.install(lockPNG: png, pixelSize: size, name: "Tendies — фон код-пароля", onStep: { _ in })
+        }.value
+        message = result.installed ? "Фон добавлен. Выбери его в PosterBoard или Настройки → Обои." : (result.errorMessage ?? "Не удалось подготовить фон.")
     }
 }

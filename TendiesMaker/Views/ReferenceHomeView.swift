@@ -70,13 +70,15 @@ struct ReferenceHomeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .fullScreenCover(item: $destination) { page in
                 VStack(spacing: 0) {
-                    HStack {
-                        Button { destination = nil } label: { Label("Назад", systemImage: "chevron.left") }
-                        Spacer()
-                    }.padding(.horizontal, 20).padding(.vertical, 12).background(Color.black)
+                    if page != .passcode {
+                        HStack {
+                            Button { destination = nil } label: { Label("Назад", systemImage: "chevron.left") }
+                            Spacer()
+                        }.padding(.horizontal, 20).padding(.vertical, 12).background(Color.black)
+                    }
                     switch page {
                     case .wallpaper: ProjectsListView(store: projects)
-                    case .passcode: PasscodeView()
+                    case .passcode: PasscodeView(onClose: { destination = nil })
                     case .settings: SettingsView(store: projects)
                     case .collections: CollectionsView()
                     }

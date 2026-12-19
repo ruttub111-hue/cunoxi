@@ -98,7 +98,7 @@ final class SimpleZip {
         }
     }()
 
-    fileprivate static func crc32(_ data: Data) -> UInt32 {
+    static func crc32(_ data: Data) -> UInt32 {
         var crc: UInt32 = 0xFFFFFFFF
         for byte in data {
             let index = (crc ^ UInt32(byte)) & 0xFF

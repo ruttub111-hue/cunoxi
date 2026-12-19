@@ -15,7 +15,8 @@ enum TendiesExporter {
     static func renderState(
         project: WallpaperProject,
         state: PreviewState,
-        size: CGSize
+        size: CGSize,
+        particleTime: Double? = nil
     ) -> UIImage? {
         let timeText: String = {
             let f = DateFormatter()
@@ -29,7 +30,8 @@ enum TendiesExporter {
             showClock: false,
             timeText: timeText,
             isPlaying: false,
-            renderingStill: true
+            renderingStill: true,
+            particleTime: particleTime
         )
         .frame(width: size.width, height: size.height)
 

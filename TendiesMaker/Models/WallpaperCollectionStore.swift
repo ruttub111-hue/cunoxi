@@ -31,7 +31,7 @@ final class WallpaperCollectionStore: ObservableObject {
     }
 
     @MainActor
-    func capture(_ project: WallpaperProject) async throws -> SavedWallpaper {
+    func capture(_ project: WallpaperProject, includeMotion: Bool = false, onProgress: ((Double) -> Void)? = nil) async throws -> SavedWallpaper {
         let states: [(String, PreviewState)] = project.enableAOD
             ? [("Lock", .locked), ("Unlock", .unlocked), ("AOD", .aod)]
             : [("Lock", .locked), ("Unlock", .unlocked)]
@@ -59,7 +59,10 @@ final class WallpaperCollectionStore: ObservableObject {
                 }
             }
         }
-        do { try persist([wallpaper] + wallpapers) }
+        do {
+            if includeMotion { try await WallpaperMotionStore.capture(project, folder: wallpaper.folderURL, onProgress: onProgress) }
+            try persist([wallpaper] + wallpapers)
+        }
         catch { try? FileManager.default.removeItem(at: wallpaper.folderURL); throw error }
         return wallpaper
     }

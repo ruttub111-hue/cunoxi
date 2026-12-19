@@ -25,7 +25,7 @@ struct PasscodePoster {
 enum PasscodePosterBuilder {
     private typealias File = PasscodePoster.File
 
-    static func make(lockPNG: Data, homePNG: Data? = nil, pixelSize: CGSize, name: String,
+    static func make(lockPNG: Data, homePNG: Data? = nil, motion: WallpaperMotion? = nil, pixelSize: CGSize, name: String,
                      posterID: Int? = nil, folderName: String? = nil) -> PasscodePoster? {
         guard !lockPNG.isEmpty, pixelSize.width > 1, pixelSize.height > 1 else { return nil }
         let id = posterID ?? Int.random(in: 10000...99999)
@@ -81,10 +81,18 @@ enum PasscodePosterBuilder {
         files.append(File(path: "\(wallpaperRoot)/Wallpaper.plist", data: wallpaperData))
         files.append(File(path: "\(caRoot)/assetManifest.caml", data: Data(CAML.assetManifest.utf8)))
         files.append(File(path: "\(caRoot)/index.xml", data: Data(CAML.indexXML.utf8)))
-        files.append(File(path: "\(caRoot)/main.caml", data: Data(CAML.staticWallpaper.utf8)))
+        files.append(File(path: "\(caRoot)/main.caml", data: Data(CAML.wallpaper(motion: motion).utf8)))
         files.append(File(path: "\(caRoot)/assets/lock.png", data: lockPNG))
         files.append(File(path: "\(caRoot)/assets/home.png", data: homePNG ?? lockPNG))
 
+        if let motion {
+            guard motion.duration.isFinite, motion.duration > 0, (2...120).contains(motion.lock.count), (2...120).contains(motion.home.count) else { return nil }
+            for (prefix, frames) in [("lock", motion.lock), ("home", motion.home)] {
+                for (i, data) in frames.enumerated() {
+                    files.append(File(path: "\(caRoot)/assets/\(prefix)-frame-\(i).jpg", data: data))
+                }
+            }
+        }
         return PasscodePoster(folderName: folder, posterID: id, displayName: displayName, files: files)
     }
 
@@ -124,6 +132,18 @@ private enum CAML {
       <key>scalesToFitInPlayer</key><true/>
     </dict></plist>
     """
+
+    // contents CAKeyframeAnimation layout verified against Pocket-Poster VideoHandler.swift (GPL-3.0).
+    static func wallpaper(motion: WallpaperMotion?) -> String {
+        guard let motion else { return staticWallpaper }
+        func animation(_ prefix: String, _ count: Int) -> String {
+            let values = (0..<count).map { "<CGImage src=\"assets/\(prefix)-frame-\($0).jpg\"/>" }.joined()
+            return "<animations><animation type=\"CAKeyframeAnimation\" calculationMode=\"discrete\" keyPath=\"contents\" beginTime=\"1e-100\" duration=\"\(motion.duration)\" removedOnCompletion=\"0\" repeatCount=\"inf\" repeatDuration=\"0\" speed=\"1\" timeOffset=\"0\" autoreverses=\"0\"><values>\(values)</values></animation></animations>"
+        }
+        return staticWallpaper
+            .replacingOccurrences(of: "<contents type=\"CGImage\" src=\"assets/lock.png\"/>", with: "<contents type=\"CGImage\" src=\"assets/lock.png\"/>" + animation("lock", motion.lock.count))
+            .replacingOccurrences(of: "<contents type=\"CGImage\" src=\"assets/home.png\"/>", with: "<contents type=\"CGImage\" src=\"assets/home.png\"/>" + animation("home", motion.home.count))
+    }
 
     static let staticWallpaper = """
     <?xml version="1.0" encoding="UTF-8"?>

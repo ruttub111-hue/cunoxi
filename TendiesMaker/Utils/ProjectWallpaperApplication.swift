@@ -13,8 +13,9 @@ enum ProjectWallpaperApplication {
                     NSLocalizedDescriptionKey: "Изображения проекта повреждены или имеют разные размеры. Сохрани обои ещё раз."
                 ])
             }
-            return PasscodeWallpaperInstaller.install(lockPNG: lock, homePNG: home,
-                pixelSize: size, name: wallpaper.name, onStep: { _ in })
+            let motion = try WallpaperMotionStore.read(folder: wallpaper.folderURL)
+            return PasscodeWallpaperInstaller.install(lockPNG: lock, homePNG: home, motion: motion,
+                pixelSize: size, name: wallpaper.name + (motion == nil ? "" : " · анимация"), onStep: { _ in })
         } catch {
             var result = PasscodeWallpaperInstallResult()
             result.errorMessage = error.localizedDescription
