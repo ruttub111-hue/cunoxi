@@ -23,6 +23,8 @@ struct PasscodePoster {
 }
 
 enum PasscodePosterBuilder {
+    private typealias File = PasscodePoster.File
+
     static func make(lockPNG: Data, pixelSize: CGSize, name: String,
                      posterID: Int? = nil, folderName: String? = nil) -> PasscodePoster? {
         guard !lockPNG.isEmpty, pixelSize.width > 1, pixelSize.height > 1 else { return nil }

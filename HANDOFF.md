@@ -51,13 +51,33 @@ TendiesMaker v5 (2.0.0, сборка 5) применяет пользовате�
 Удалены: `Models/PasscodeLockStore.swift`, `Models/PasscodeLockController.swift`,
 `Views/PasscodeLockScreen.swift`, `Utils/PasscodeRenderer.swift`.
 
+## Исправление после первой сборки в Codemagic
+
+Первая сборка симулятора упала на `PasscodePosterBuilder.swift`: внутри
+`PasscodePosterBuilder` вложенный тип `File` из `PasscodePoster` не виден без
+квалификации (`cannot find 'File' in scope`). Добавлен
+`private typealias File = PasscodePoster.File`. После этого
+`PasscodePosterBuilder.swift` (с заглушкой `CGSize`) проходит `swiftc -typecheck
+-swift-version 5` (Swift 6.4.2) без ошибок.
+
 ## Что проверено
 
-Только статические проверки на Windows (`python verify_v5.py`,
+Статические проверки на Windows (`python verify_v5.py`,
 `python scripts/check-resources.py`): синтаксис Swift через tree-sitter-swift
 (0 ошибок), YAML, состав `project.yml`, отсутствие символов v4, наличие
-`hd_*` и баланс скобок в `Hotd0gShim.m`, 19 тестовых методов. Компиляции,
-проверки типов, линковки и запуска XCTest **не было** — в Windows нет Xcode.
+`hd_*` и баланс скобок в `Hotd0gShim.m`, 19 тестовых методов.
+
+Дополнительно после ошибки Codemagic: `swiftc -typecheck -swift-version 5`
+(Swift 6.4.2, Linux, через Compiler Explorer) с заглушками `UIKit`/`Combine`/
+`Hotd0gEngine`/`PasscodePhotoRenderer` — `PasscodeThemeSettings.swift`,
+`PasscodePosterBuilder.swift`, `PasscodeWallpaperInstaller.swift` и
+`PasscodeThemeEngine.swift` проходят без ошибок (2 предупреждения о `weak self`
+в `@Sendable`-замыканиях, которые станут ошибками только в Swift 6 mode).
+`PasscodeView.swift` и `PasscodePhotoRenderer.swift` требуют SwiftUI/UIKit и
+через этот компилятор не проверялись.
+
+Полной сборки Xcode, проверки SwiftUI-кода, линковки, запуска XCTest и
+проверки на устройстве **не было**.
 
 ## Что не проверено и риски
 

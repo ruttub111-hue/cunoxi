@@ -135,3 +135,11 @@ iPhone на iOS 26–27 без джейлбрейка и TrollStore — PNG-кл
 4. Если на iOS 27.2+ `Library/Caches` не выдаётся: в логе будет сообщение о
    fallback; если и каталоги TelephonyUI недоступны — сообщить точный текст
    ошибки и версию iOS (Настройки → Основные → Об этом устройстве).
+
+
+## Исправление после первой сборки в Codemagic
+
+Первая сборка симулятора упала на `PasscodePosterBuilder.swift`: внутри
+`PasscodePosterBuilder` вложенный тип `File` из `PasscodePoster` не виден без
+квалификации (`cannot find 'File' in scope`). Добавлен
+`private typealias File = PasscodePoster.File`.
