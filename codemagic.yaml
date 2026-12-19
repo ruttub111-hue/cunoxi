@@ -1,57 +1,26 @@
 workflows:
-  tendies-maker-unsigned:
-    name: TendiesMaker (unsigned build)
-    max_build_duration: 60
+  studio-ios:
+    name: Tendies Studio (unsigned IPA)
     instance_type: mac_mini_m2
+    max_build_duration: 30
     environment:
       xcode: latest
     scripts:
-      - name: Show Xcode version (диагностика)
-        script: xcodebuild -version
-
-      - name: Install XcodeGen
-        script: brew install xcodegen
-
-      - name: Generate Xcode project
+      - name: Geometry tests and Xcode project
         script: |
-          set -euo pipefail
+          set -eu
+          command -v xcodegen >/dev/null || brew install xcodegen
+          swiftc Sources/StudioMath.swift Tests/main.swift -o /tmp/tendies-studio-math
+          /tmp/tendies-studio-math
           xcodegen generate
-          python3 scripts/check-resources.py
-
-      - name: Build for Simulator (компиляция/проверка)
+      - name: Build for physical iPhone
         script: |
-          xcodebuild \
-            -project TendiesMaker.xcodeproj \
-            -scheme TendiesMaker \
-            -destination 'generic/platform=iOS Simulator' \
-            -configuration Debug \
-            -derivedDataPath build/Simulator \
-            build
-
-      - name: Build unsigned .app for device (для сайдлоада, без сертификата)
-        script: |
-          xcodebuild \
-            -project TendiesMaker.xcodeproj \
-            -scheme TendiesMaker \
-            -configuration Release \
-            -sdk iphoneos \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            ARCHS=arm64 \
-            -derivedDataPath build \
-            build
-
-      - name: Check photo orientations, transparency, pet physics and imports
-        script: bash scripts/test-ios.sh
-
-      - name: Package unsigned .ipa
-        script: |
-          set -euo pipefail
-          mkdir -p Payload
-          cp -R "build/Build/Products/Release-iphoneos/TendiesMaker.app" Payload/
-          zip -r TendiesMaker-unsigned.ipa Payload
+          set -eu
+          xcodebuild -project TendiesStudio.xcodeproj -scheme TendiesStudio -destination 'generic/platform=iOS' -configuration Release -derivedDataPath build CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO build
+          mkdir -p dist/Payload
+          ditto build/Build/Products/Release-iphoneos/TendiesStudio.app dist/Payload/TendiesStudio.app
+          cd dist
+          zip -qr TendiesStudio-unsigned.ipa Payload
     artifacts:
-      - TendiesMaker-unsigned.ipa
-      - build/TestResults-*.xcresult
-      - build/test-ios.log
+      - dist/TendiesStudio-unsigned.ipa
+
