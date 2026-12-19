@@ -45,3 +45,8 @@ https://github.com/leminlimez/Pocket-Poster/blob/main/Pocket%20Poster/Controller
 (GPL-3.0, leminlimez and contributors). The existing GPL-3.0 text is in LICENSES/GPL-3.0.txt.
 The aggregate remains distributed under the project's existing AGPL-3.0 license with full corresponding source.
 Device cutouts were edited using the built-in image_gen tool; source-photo attribution remains in Resources/Devices/catalog.json.
+
+## v9 .tendies interoperability reference
+Descriptor directory layouts and identifier fields were checked against PosterManager+Tendies.swift in Swiss Knife (AGPL-3.0):
+https://github.com/werpon2k16/swiss-knife/blob/main/Swiss%20Knife/Features/Wallpapers/Core/PosterManager%2BTendies.swift
+Native menu wording and arrangement follow the user-supplied reference screenshots. Existing license texts and corresponding source are retained.

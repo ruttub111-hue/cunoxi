@@ -1,0 +1,1 @@
+Selected concept 12. Edited with built-in image_gen from the concept sheet. Prompt: isolate the emerald glass three-slider icon with silver knobs at right/left/right, preserve materials; full-bleed opaque square without text, labels or rounded outside corners. System asset normalized to 1024x1024 RGB. App name unchanged.

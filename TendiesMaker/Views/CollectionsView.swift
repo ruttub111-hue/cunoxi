@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct CollectionsView: View {
+    var title = "Коллекции"
+    var onClose: (() -> Void)? = nil
     @EnvironmentObject private var collection: WallpaperCollectionStore
     @State private var selected: SavedWallpaper?
     @State private var error: String?
@@ -11,7 +13,7 @@ struct CollectionsView: View {
                 MenuBackground()
                 if collection.wallpapers.isEmpty {
                     ContentUnavailableView("Здесь будут твои обои", systemImage: "square.grid.3x3",
-                        description: Text("Открой проект и нажми «Применить обои» или «В коллекцию»."))
+                        description: Text("Импортируй .tendies или создай обои через «Создать обои»."))
                 } else {
                     ScrollView {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150))], spacing: 18) {
@@ -30,7 +32,8 @@ struct CollectionsView: View {
                         }.padding(20)
                     }
                 }
-            }.navigationTitle("Коллекции")
+            }.navigationTitle(title)
+                .toolbar { if let onClose { ToolbarItem(placement: .topBarLeading) { Button(action: onClose) { Image(systemName: "chevron.left").foregroundStyle(.white).frame(width: 38, height: 38).background(Color(white: 0.1), in: Circle()) } } } }
                 .sheet(item: $selected) { WallpaperApplySheet(wallpaper: $0) }
                 .confirmationDialog("Удалить обои из коллекции?", isPresented: Binding(
                     get: { deleting != nil }, set: { if !$0 { deleting = nil } }
@@ -80,12 +83,24 @@ struct WallpaperApplySheet: View {
     @State private var saved = false
     @State private var message: String?
     @State private var share = false
+    @State private var shareURL: URL?
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
                     CollectionThumbnail(wallpaper: wallpaper, state: state)
                         .frame(width: 180, height: 390).clipShape(RoundedRectangle(cornerRadius: 28))
+                    Button {
+                        busy = true
+                        Task { @MainActor in
+                            let result = await Task.detached(priority: .userInitiated) { ProjectWallpaperApplication.install(wallpaper) }.value
+                            busy = false
+                            message = result.installed ? (result.posterOpened ? "Обои добавлены. Выбери их в галерее PosterBoard." : "Обои добавлены. Открой Настройки → Обои и выбери их в галерее.") : (result.errorMessage ?? "Не удалось установить пакет.")
+                        }
+                    } label: {
+                        Label("Применить в PosterBoard", systemImage: "photo.badge.checkmark")
+                            .frame(maxWidth: .infinity).padding(.vertical, 8)
+                    }.buttonStyle(.borderedProminent).disabled(busy)
                     if !wallpaper.states.isEmpty {
                         Picker("Экран", selection: $state) {
                             ForEach(wallpaper.states, id: \.self) { value in Text(title(value)).tag(value) }
@@ -108,18 +123,27 @@ struct WallpaperApplySheet: View {
                         Text("После сохранения: Настройки → Обои → Добавить новые обои → Фото. Для главного экрана выбери изображение «Разблок». iOS может открыть только главный экран настроек — тогда выбери раздел «Обои» вручную.")
                             .font(.footnote).foregroundStyle(.secondary)
                     } else {
-                        Text("Это импортированный .tendies. Передай его приложению, которое поддерживает такой формат.")
+                        Text("Готовый пакет .tendies. Нажми «Применить в PosterBoard», чтобы добавить его в системную галерею.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    Button { share = true } label: { Label("Поделиться файлом", systemImage: "square.and.arrow.up") }
-                    Text("Коллекции в этом приложении сохраняются автоматически. В системную галерею iOS обои добавляются после подтверждения в настройках.")
+                    Button {
+                        busy = true
+                        Task { @MainActor in
+                            do {
+                                shareURL = try await Task.detached(priority: .userInitiated) { try ProjectWallpaperApplication.export(wallpaper) }.value
+                                share = true
+                            } catch { message = error.localizedDescription }
+                            busy = false
+                        }
+                    } label: { Label("Поделиться .tendies", systemImage: "square.and.arrow.up") }.disabled(busy)
+                    Text("После добавления выбери постер в системной галерее. Сохранение в Фото — отдельное действие для статичного изображения.")
                         .font(.caption).foregroundStyle(.secondary)
                 }.padding(24)
             }
             .navigationTitle(wallpaper.name).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } } }
             .sheet(isPresented: $share) {
-                ActivityView(items: [wallpaper.packageName.map { wallpaper.folderURL.appendingPathComponent($0) } ?? wallpaper.imageURL(state)])
+                if let shareURL { ActivityView(items: [shareURL]) }
             }
             .alert("Применение обоев", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("ОК") { message = nil }

@@ -112,7 +112,7 @@ struct AppearanceSettingsView: View {
         }
         .navigationTitle("Оформление").navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $pickPhoto) {
-            PhotoPicker { image in
+            PhotoPicker(onLoading: { busy = true }, onFailure: { busy = false; error = $0 }) { image in
                 busy = true
                 DispatchQueue.global(qos: .userInitiated).async {
                     let name = UUID().uuidString + ".png"

@@ -36,6 +36,8 @@
 #import <sys/utsname.h>
 #import <sys/sysctl.h>
 #import <notify.h>
+#import <mach/mach.h>
+#import <spawn.h>
 
 extern int64_t sandbox_extension_consume(const char *token);
 extern int sandbox_extension_release(int64_t handle);
@@ -1754,6 +1756,106 @@ NSDictionary *hd_open_posterboard(void) {
     else dispatch_sync(dispatch_get_main_queue(), work);
     if (failure) return @{ @"ok": @NO, @"error": failure };
     return @{ @"ok": @(ok) };
+}
+
+
+#pragma mark - Display stack helpers (ported from swiss-knife helpers.m, AGPL-3.0)
+
+typedef struct hd_xpc_w00t {
+    mach_msg_header_t hdr;
+    mach_msg_body_t body;
+    mach_msg_port_descriptor_t client_port;
+    mach_msg_port_descriptor_t reply_port;
+} hd_xpc_w00t;
+
+extern kern_return_t bootstrap_look_up(mach_port_t bp, const char *service_name, mach_port_t *sp);
+extern char **environ;
+
+static mach_port_t hd_get_send_once(mach_port_t recv) {
+    mach_port_t so = MACH_PORT_NULL;
+    mach_msg_type_name_t type = 0;
+    kern_return_t err = mach_port_extract_right(mach_task_self(), recv, MACH_MSG_TYPE_MAKE_SEND_ONCE, &so, &type);
+    if (err != KERN_SUCCESS) return MACH_PORT_NULL;
+    return so;
+}
+
+void hd_xpc_crash_service(const char *service_name) {
+    if (!service_name) return;
+    mach_port_t client_port = MACH_PORT_NULL;
+    mach_port_t reply_port = MACH_PORT_NULL;
+    mach_port_t service_port = MACH_PORT_NULL;
+
+    kern_return_t err = bootstrap_look_up(bootstrap_port, service_name, &service_port);
+    if (err != KERN_SUCCESS || service_port == MACH_PORT_NULL) {
+        return;
+    }
+
+    err = mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &client_port);
+    if (err != KERN_SUCCESS) {
+        mach_port_deallocate(mach_task_self(), service_port);
+        return;
+    }
+
+    mach_port_t so0 = hd_get_send_once(client_port);
+    mach_port_t so1 = hd_get_send_once(client_port);
+
+    err = mach_port_insert_right(mach_task_self(), client_port, client_port, MACH_MSG_TYPE_MAKE_SEND);
+    if (err == KERN_SUCCESS) {
+        err = mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &reply_port);
+    }
+    if (err == KERN_SUCCESS) {
+        hd_xpc_w00t msg;
+        memset(&msg.hdr, 0, sizeof(msg));
+        msg.hdr.msgh_bits = MACH_MSGH_BITS_SET(MACH_MSG_TYPE_COPY_SEND, 0, 0, MACH_MSGH_BITS_COMPLEX);
+        msg.hdr.msgh_size = sizeof(msg);
+        msg.hdr.msgh_remote_port = service_port;
+        msg.hdr.msgh_id = 'w00t';
+
+        msg.body.msgh_descriptor_count = 2;
+
+        msg.client_port.name = client_port;
+        msg.client_port.disposition = MACH_MSG_TYPE_MOVE_RECEIVE;
+        msg.client_port.type = MACH_MSG_PORT_DESCRIPTOR;
+
+        msg.reply_port.name = reply_port;
+        msg.reply_port.disposition = MACH_MSG_TYPE_MAKE_SEND;
+        msg.reply_port.type = MACH_MSG_PORT_DESCRIPTOR;
+
+        mach_msg(&msg.hdr,
+                 MACH_SEND_MSG | MACH_MSG_OPTION_NONE,
+                 msg.hdr.msgh_size,
+                 0,
+                 MACH_PORT_NULL,
+                 MACH_MSG_TIMEOUT_NONE,
+                 MACH_PORT_NULL);
+    }
+
+    if (so0 != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), so0);
+    if (so1 != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), so1);
+    if (reply_port != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), reply_port);
+    if (client_port != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), client_port);
+    if (service_port != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), service_port);
+}
+
+void hd_kill_process(const char *name, const char *signal) {
+    if (!name || !signal) return;
+    const char *paths[] = { "/usr/bin/killall", "/bin/killall", "/var/jb/usr/bin/killall" };
+    const char *executable = NULL;
+    for (int i = 0; i < 3; i++) {
+        if (access(paths[i], X_OK) == 0) {
+            executable = paths[i];
+            break;
+        }
+    }
+    if (!executable) return;
+
+    char *argv[] = { (char *)"killall", (char *)signal, (char *)name, NULL };
+    pid_t pid = 0;
+    if (posix_spawn(&pid, executable, NULL, NULL, argv, environ) != 0) return;
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) break;
+    }
 }
 
 

@@ -57,6 +57,13 @@ NSDictionary *hd_write(NSString *path, NSData *data);
 NSDictionary *hd_delete(NSString *path);
 NSDictionary *hd_open_posterboard(void);
 
+// Display resolution (Custom Display) helpers: crash a launchd XPC service so
+// launchd respawns it (used to flush preferences and restart the display
+// stack), and run killall to terminate SpringBoard. Ported from swiss-knife
+// (helpers.m, AGPL-3.0).
+void hd_xpc_crash_service(const char *service_name);
+void hd_kill_process(const char *name, const char *signal);
+
 NS_ASSUME_NONNULL_END
 
 #endif

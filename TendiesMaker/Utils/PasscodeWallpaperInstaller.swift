@@ -36,51 +36,86 @@ enum PasscodeWallpaperInstaller {
             step(message)
             return result
         }
-        result.posterID = poster.posterID
+        return installPosters([poster], onStep: onStep)
+    }
 
+    private static let installLock = NSRecursiveLock()
+    static func installPosters(_ posters: [PasscodePoster], onStep: (String) -> Void) -> PasscodeWallpaperInstallResult {
+        installLock.lock(); defer { installLock.unlock() }
+        var result = PasscodeWallpaperInstallResult()
+        func step(_ text: String) { result.steps.append(text); onStep(text) }
         do {
-            let descriptorsDirectory = try findDescriptorsDirectory(onStep: step)
-            step("PosterBoard: хранилище обоев найдено")
-
-            try Hotd0gEngine.withAccess(path: descriptorsDirectory, createDir: false, requireWritable: true) { accessibleDescriptors in
-                let fileManager = FileManager.default
-                let target = (accessibleDescriptors as NSString).appendingPathComponent(poster.folderName)
-                // На всякий случай убираем старый каталог с тем же UUID (не должно случаться).
-                if fileManager.fileExists(atPath: target) {
-                    try? fileManager.removeItem(atPath: target)
-                }
-                for file in poster.files {
-                    let fullPath = (target as NSString).appendingPathComponent(file.path)
-                    let parent = (fullPath as NSString).deletingLastPathComponent
-                    try fileManager.createDirectory(atPath: parent, withIntermediateDirectories: true, attributes: nil)
-                    try file.data.write(to: URL(fileURLWithPath: fullPath), options: .atomic)
-                }
-                // Проверяем, что каждый файл действительно лёг на диск и читается обратно.
-                for file in poster.files {
-                    let fullPath = (target as NSString).appendingPathComponent(file.path)
-                    guard let written = try? Data(contentsOf: URL(fileURLWithPath: fullPath)), written == file.data else {
-                        throw NSError(domain: "PasscodeWallpaper", code: 1, userInfo: [
-                            NSLocalizedDescriptionKey: "Файл обоев не записался: \(file.path)"
-                        ])
+            guard !posters.isEmpty else { throw MediaError.encoding }
+            let root = try findDescriptorsDirectory(onStep: step)
+            try Hotd0gEngine.withAccess(path: root, createDir: false, requireWritable: true) { accessible in
+                let fm = FileManager.default
+                var created: [String] = []
+                var registered = try ManagedPosterRegistry.load()
+                do {
+                    for poster in posters {
+                        guard let uuid = UUID(uuidString: poster.folderName) else { throw MediaError.encoding }
+                        let name = uuid.uuidString.uppercased()
+                        let staging = (accessible as NSString).appendingPathComponent(".tendies-staging-" + name)
+                        let target = (accessible as NSString).appendingPathComponent(name)
+                        guard !fm.fileExists(atPath: staging), !fm.fileExists(atPath: target) else {
+                            throw TendiesArchiveError.invalid("Такой постер уже существует. Повтори импорт.")
+                        }
+                        try fm.createDirectory(atPath: staging, withIntermediateDirectories: false)
+                        created.append(staging)
+                        for file in poster.files {
+                            let relative = try TendiesArchive.normalizedPath(file.path)
+                            let path = (staging as NSString).appendingPathComponent(relative)
+                            try fm.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+                            try file.data.write(to: URL(fileURLWithPath: path), options: .atomic)
+                        }
+                        for file in poster.files {
+                            let relative = try TendiesArchive.normalizedPath(file.path)
+                            let path = (staging as NSString).appendingPathComponent(relative)
+                            guard try Data(contentsOf: URL(fileURLWithPath: path)) == file.data else { throw MediaError.encoding }
+                        }
+                        // Publish only the complete descriptor; no unrelated descriptor is overwritten.
+                        try fm.moveItem(atPath: staging, toPath: target)
+                        created.removeAll { $0 == staging }; created.append(target)
+                        registered.append(ManagedPosterRegistry.Record(folder: name, title: poster.displayName))
+                        if result.descriptorPath == nil { result.descriptorPath = target; result.posterID = poster.posterID }
+                        step("Записан и проверен постер «\(poster.displayName)» (\(poster.files.count) файлов).")
                     }
+                    try ManagedPosterRegistry.save(registered)
+                } catch {
+                    for path in created { try? fm.removeItem(atPath: path) }
+                    throw error
                 }
-                result.descriptorPath = target
             }
             result.installed = true
-            step("PosterBoard: обои записаны и проверены (\(poster.files.count) файлов, id \(poster.posterID))")
-
-            // Не критично: чистим кэш PosterBoard, чтобы новые обои появились в галерее,
-            // и пробуем открыть PosterBoard.
-            let posterOpened = refreshPosterBoard(clearCaches: true)
-            result.posterOpened = posterOpened
-            step(posterOpened
-                 ? "PosterBoard открыт — выбери новые обои «\(poster.displayName)» в галерее"
-                 : "PosterBoard не открылся автоматически — открой Настройки → Обои и выбери «\(poster.displayName)»")
-        } catch {
-            result.errorMessage = error.localizedDescription
-            step("PosterBoard: \(error.localizedDescription)")
-        }
+            result.posterOpened = refreshPosterBoard(clearCaches: true)
+            step(result.posterOpened ? "PosterBoard открыт: выбери добавленные обои в галерее." : "Обои добавлены. Открой Настройки → Обои и выбери их в галерее.")
+        } catch { result.errorMessage = error.localizedDescription; step(error.localizedDescription) }
         return result
+    }
+
+    /// Deletes only UUID descriptors recorded by this app after verified installation.
+    static func deleteManagedPosters() throws -> Int {
+        installLock.lock(); defer { installLock.unlock() }
+        let records = try ManagedPosterRegistry.load()
+        guard !records.isEmpty else { return 0 }
+        let root = try findDescriptorsDirectory(onStep: { _ in })
+        return try Hotd0gEngine.withAccess(path: root, createDir: false, requireWritable: true) { accessible in
+            var remaining: [ManagedPosterRegistry.Record] = []
+            var removed = 0
+            var firstError: Error?
+            for record in records {
+                guard let uuid = UUID(uuidString: record.folder) else { throw MediaError.encoding }
+                let target = (accessible as NSString).appendingPathComponent(uuid.uuidString.uppercased())
+                do {
+                    if FileManager.default.fileExists(atPath: target) { try FileManager.default.removeItem(atPath: target) }
+                    removed += 1
+                } catch { remaining.append(record); if firstError == nil { firstError = error } }
+            }
+            try ManagedPosterRegistry.save(remaining)
+            _ = refreshPosterBoard(clearCaches: true)
+            if let firstError { throw firstError }
+            return removed
+        }
     }
 
     // MARK: - Поиск хранилища
@@ -182,5 +217,20 @@ enum PasscodeWallpaperInstaller {
         }
         let opened = hd_open_posterboard()
         return (opened["ok"] as? NSNumber)?.boolValue ?? false
+    }
+}
+
+private enum ManagedPosterRegistry {
+    struct Record: Codable { let folder: String; let title: String }
+    private static var url: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("TendiesManagedPosters.json")
+    }
+    static func load() throws -> [Record] {
+        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+        return try JSONDecoder().decode([Record].self, from: Data(contentsOf: url))
+    }
+    static func save(_ records: [Record]) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(records).write(to: url, options: .atomic)
     }
 }

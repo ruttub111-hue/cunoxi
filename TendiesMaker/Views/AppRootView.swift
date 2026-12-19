@@ -30,6 +30,11 @@ struct AppRootView: View {
     }
 }
 
+struct MenuBackgroundRequest: Hashable {
+    let name: String
+    let isVideo: Bool
+}
+
 struct MenuBackground: View {
     @EnvironmentObject private var settings: AppSettings
     @State private var photo: UIImage?
@@ -51,7 +56,7 @@ struct MenuBackground: View {
             }
         }
         .ignoresSafeArea()
-        .task(id: settings.backgroundName) {
+        .task(id: MenuBackgroundRequest(name: settings.backgroundName, isVideo: settings.backgroundIsVideo)) {
             guard !settings.backgroundIsVideo, let url = settings.backgroundURL else { photo = nil; return }
             let image: UIImage? = await withCheckedContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {

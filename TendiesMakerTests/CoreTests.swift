@@ -710,6 +710,95 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(ThemeZIP.read(archive)["entry.bin"], Data(String(repeating: "Tendies Deflate fixture ", count: 8).utf8))
     }
 
+    func testTendiesDescriptorImportKeepsAnimationAndResources() throws {
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 30, height: 60), format: format).image { c in
+            UIColor.systemBlue.setFill(); c.fill(CGRect(x: 0, y: 0, width: 30, height: 60))
+        }
+        let png = try XCTUnwrap(image.pngData())
+        let jpeg = try XCTUnwrap(image.jpegData(compressionQuality: 0.9))
+        let poster = try XCTUnwrap(PasscodePosterBuilder.make(lockPNG: png,
+            motion: WallpaperMotion(lock: [jpeg, jpeg], home: [jpeg, jpeg], duration: 8),
+            pixelSize: image.size, name: "Animated sample"))
+        let entries = Dictionary(uniqueKeysWithValues: poster.files.map { ("directory/descriptors/\(poster.folderName)/\($0.path)", $0.data) })
+        let parsed = try TendiesArchive.parse(entries, name: "Incoming")
+        let imported = try XCTUnwrap(parsed.posters.first)
+        XCTAssertNotEqual(imported.folderName, poster.folderName)
+        XCTAssertEqual(imported.displayName, "Animated sample")
+        XCTAssertNotNil(parsed.lockPreview)
+        let originalCAML = try XCTUnwrap(poster.files.first { $0.path.hasSuffix("main.caml") })
+        XCTAssertEqual(imported.files.first { $0.path == originalCAML.path }?.data, originalCAML.data)
+        for file in poster.files where file.path.contains("-frame-") {
+            XCTAssertEqual(imported.files.first { $0.path == file.path }?.data, file.data)
+        }
+        let exported = try TendiesArchive.export(parsed.posters, name: "Round trip")
+        defer { try? FileManager.default.removeItem(at: exported) }
+        let again = try TendiesArchive.read(exported)
+        XCTAssertEqual(again.posters.count, 1)
+        XCTAssertEqual(again.posters.first?.files.first { $0.path.hasSuffix("main.caml") }?.data, originalCAML.data)
+    }
+
+    func testLegacyPNGOnlyTendiesBecomesInstallableDescriptor() throws {
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let png = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 30, height: 60), format: format).image { c in
+            UIColor.green.setFill(); c.fill(CGRect(x: 0, y: 0, width: 30, height: 60))
+        }.pngData())
+        let parsed = try TendiesArchive.parse(["Lock.png": png, "Unlock.png": png], name: "Old export")
+        XCTAssertEqual(parsed.posters.count, 1)
+        XCTAssertTrue(parsed.posters[0].files.contains { $0.path.hasSuffix("main.caml") })
+        XCTAssertTrue(parsed.posters[0].files.contains { $0.path == "providerInfo.plist" })
+        XCTAssertThrowsError(try TendiesArchive.parse(["../escape": png, "Lock.png": png], name: "Invalid"))
+    }
+
+    func testIncompleteCAMLPackageIsRejectedBeforeInstallation() throws {
+        let poster = try XCTUnwrap(PasscodePosterBuilder.make(lockPNG: Data([1]), pixelSize: CGSize(width: 30, height: 60), name: "Missing resource"))
+        var files = Dictionary(uniqueKeysWithValues: poster.files.map { ("descriptors/\(poster.folderName)/\($0.path)", $0.data) })
+        for key in files.keys.filter({ $0.hasSuffix("/assets/lock.png") }) { files.removeValue(forKey: key) }
+        XCTAssertThrowsError(try TendiesArchive.parse(files, name: "Invalid"))
+        XCTAssertThrowsError(try TendiesArchive.normalizedPath("/private/var/mobile/escape"))
+        XCTAssertThrowsError(try TendiesArchive.normalizedPath("a/../../escape"))
+        XCTAssertEqual(try TendiesArchive.normalizedPath("./descriptors/a/file.png"), "descriptors/a/file.png")
+    }
+
+    // MARK: - Custom Display (v12)
+
+    func testResolutionSizeValidatesBoundsAndLabel() {
+        XCTAssertTrue(ResolutionSize(width: 320, height: 480).isValid)
+        XCTAssertTrue(ResolutionSize(width: 4096, height: 4096).isValid)
+        XCTAssertFalse(ResolutionSize(width: 319, height: 480).isValid)
+        XCTAssertFalse(ResolutionSize(width: 320, height: 479).isValid)
+        XCTAssertFalse(ResolutionSize(width: 4097, height: 1080).isValid)
+        XCTAssertFalse(ResolutionSize(width: 0, height: 0).isValid)
+        XCTAssertTrue(ResolutionSize(width: -1170, height: 2532).isValid == false)
+        XCTAssertEqual(ResolutionSize(width: 1170, height: 2532).label, "1170 × 2532")
+        XCTAssertEqual(ResolutionSize(width: 1170, height: 2532), ResolutionSize(width: 1170, height: 2532))
+        XCTAssertNotEqual(ResolutionSize(width: 1170, height: 2532), ResolutionSize(width: 1179, height: 2556))
+    }
+
+    func testDisplayPresetCatalogIsUniqueAndSorted() {
+        let catalog = DisplayPreset.catalog
+        XCTAssertFalse(catalog.isEmpty)
+        XCTAssertEqual(Set(catalog.map(\.id)).count, catalog.count, "IDs must stay unique for SwiftUI ForEach")
+        let totals = catalog.map { $0.width * $0.height }
+        XCTAssertEqual(totals, totals.sorted(), "Presets should be ordered from smallest to largest")
+        for preset in catalog {
+            XCTAssertTrue(ResolutionSize(width: preset.width, height: preset.height).isValid, preset.name)
+            XCTAssertGreaterThan(preset.height, preset.width, "All presets are portrait")
+        }
+        XCTAssertTrue(catalog.contains { $0.width == 1170 && $0.height == 2532 })
+    }
+
+    func testResolutionManagerConstantsAndErrors() {
+        XCTAssertEqual(ResolutionManager.domain, "com.apple.iokit.IOMobileGraphicsFamily")
+        XCTAssertEqual(ResolutionManager.prefsPlistName, "com.apple.iokit.IOMobileGraphicsFamily.plist")
+        XCTAssertEqual(ResolutionManager.widthKey, "canvas_width")
+        XCTAssertEqual(ResolutionManager.heightKey, "canvas_height")
+        XCTAssertEqual(ResolutionManager.prefsDirectory, "/private/var/mobile/Library/Preferences")
+        XCTAssertTrue(ResolutionManagerError.invalidBounds.localizedDescription.contains("320"))
+        XCTAssertTrue(ResolutionManagerError.engineNotStarted.localizedDescription.contains("hotd0g"))
+        XCTAssertTrue(ResolutionManagerError.verificationFailed.localizedDescription.contains("подтвердить"))
+    }
+
     private func pixels(_ image: CGImage) throws -> [UInt8] {
         var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
         let ok = bytes.withUnsafeMutableBytes { raw -> Bool in

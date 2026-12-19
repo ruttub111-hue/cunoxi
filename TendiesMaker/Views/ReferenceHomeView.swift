@@ -32,7 +32,7 @@ struct ReferenceHomeView: View {
     @AppStorage("device.photo.revision") private var portraitRevision = 0
     @State private var destination: Destination?
     enum Destination: String, Identifiable {
-        case wallpaper, passcode, settings, collections
+        case wallpaper, passcode, settings, collections, customDisplay
         var id: String { rawValue }
     }
     var body: some View {
@@ -45,14 +45,9 @@ struct ReferenceHomeView: View {
                             ReferenceRow(title: "Темы экрана пароля", subtitle: "Фото, кружки и свой стиль клавиш", icon: "circle.grid.3x3.fill", color: .cyan)
                         }
                     }
-                    PanelSection(title: "Обои") {
-                        Button { destination = .wallpaper } label: {
-                            ReferenceRow(title: "Кастомные обои", subtitle: "Создавай и редактируй свои обои", icon: "photo.on.rectangle.angled", color: .purple)
-                        }
-                        Divider()
-                        Button { destination = .collections } label: {
-                            ReferenceRow(title: "Моя коллекция", subtitle: "Сохранённые наборы .tendies", icon: "square.stack.3d.up.fill", color: .orange)
-                        }
+                    TendiesCategoryCard { destination = .wallpaper }
+                    Button { destination = .customDisplay } label: {
+                        LiquidGlassCard { ReferenceRow(title: "Custom Display", subtitle: "", icon: "display", color: .indigo) }
                     }
                     Button { destination = .settings } label: {
                         LiquidGlassCard { ReferenceRow(title: "Настройки", subtitle: "Оформление, импорт и питомцы", icon: "gearshape.fill", color: .gray) }
@@ -60,27 +55,24 @@ struct ReferenceHomeView: View {
                     Text("Tendies Maker").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                 }.padding(16).padding(.bottom, 24)
             }
-            .background {
-                ZStack(alignment: .topTrailing) {
-                    Color.black
-                    RadialGradient(colors: [.cyan.opacity(0.13), .clear], center: .topTrailing, startRadius: 0, endRadius: 330)
-                }.ignoresSafeArea()
-            }
+            .background { MenuBackground() }
+            .toolbarBackground(.hidden, for: .navigationBar)
             .navigationTitle("Tendies Maker")
             .navigationBarTitleDisplayMode(.inline)
             .fullScreenCover(item: $destination) { page in
                 VStack(spacing: 0) {
-                    if page != .passcode {
+                    if page != .passcode && page != .wallpaper {
                         HStack {
                             Button { destination = nil } label: { Label("Назад", systemImage: "chevron.left") }
                             Spacer()
                         }.padding(.horizontal, 20).padding(.vertical, 12).background(Color.black)
                     }
                     switch page {
-                    case .wallpaper: ProjectsListView(store: projects)
+                    case .wallpaper: WallpapersHubView(projects: projects, onClose: { destination = nil })
                     case .passcode: PasscodeView(onClose: { destination = nil })
                     case .settings: SettingsView(store: projects)
                     case .collections: CollectionsView()
+                    case .customDisplay: CustomDisplayView()
                     }
                 }.presentationDragIndicator(.visible)
             }

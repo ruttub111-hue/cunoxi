@@ -1,3 +1,27 @@
+# Current handoff: v12
+
+Custom Display now has the resolution editor (presets, manual width/height, aspect lock, apply/restore via hotd0g). Build 13, version 2.1.0. See UPDATE-v12.md. Native build/device validation pending; see the warning about black screen risk.
+
+---
+
+# Current handoff: v11
+
+Selected icon concept 12 is connected via Assets.xcassets/AppIcon. Build 12. Name unchanged. See UPDATE-v11.md. Native build/device validation pending.
+
+---
+
+# Current handoff: v10
+
+Custom Display is an empty native screen reached from the home menu. Build number 11. PocketForge is a proposed identity; the app name and bundled icon are not changed. See UPDATE-v10.md.
+
+---
+
+# Current handoff: v9
+
+Read README.md and UPDATE-v9.md first. Build number 10. Native build/device validation is pending CI and an iPhone; local checks are syntax and resources only. Wallpaper hub, real descriptor import/export, managed poster registry, and home-menu background fix are in v9.
+
+---
+
 # Handoff v5
 
 ## Что это

@@ -511,12 +511,20 @@ struct EditorView: View {
     }
 
     private func export() {
-        guard let result = TendiesExporter.exportTendies(project: project, screenSize: canvasSize) else {
-            exportError = "Не удалось собрать .tendies. Проверь, что есть хотя бы один видимый слой."
-            return
+        guard !isCapturing, !project.layers.isEmpty else { return }
+        isCapturing = true
+        wallpaperStatus = "Собираю .tendies…"
+        let snapshot = project
+        Task { @MainActor in
+            defer { isCapturing = false }
+            do {
+                let captured = try await collection.capture(snapshot, includeMotion: true) { value in
+                    wallpaperStatus = "Собираю анимацию: \(Int(value * 100))%"
+                }
+                let file = try await Task.detached(priority: .userInitiated) { try ProjectWallpaperApplication.export(captured) }.value
+                exportedURL = file; showingShareSheet = true
+            } catch { exportError = error.localizedDescription }
         }
-        exportedURL = result.fileURL
-        showingShareSheet = true
     }
 
     private func exportProjectFile() {

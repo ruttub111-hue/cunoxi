@@ -67,15 +67,50 @@ final class WallpaperCollectionStore: ObservableObject {
         return wallpaper
     }
 
-    func importPackage(_ url: URL) throws {
+    @discardableResult
+    func importPackage(_ url: URL) throws -> SavedWallpaper {
+        let wallpaper = try Self.prepareImport(url)
+        do { try persist([wallpaper] + wallpapers) }
+        catch { try? FileManager.default.removeItem(at: wallpaper.folderURL); throw error }
+        return wallpaper
+    }
+
+    @MainActor
+    func importPackageAsync(_ url: URL) async throws -> SavedWallpaper {
+        let wallpaper = try await Task.detached(priority: .userInitiated) { try Self.prepareImport(url) }.value
+        do { try persist([wallpaper] + wallpapers) }
+        catch { try? FileManager.default.removeItem(at: wallpaper.folderURL); throw error }
+        return wallpaper
+    }
+
+    private static func prepareImport(_ url: URL) throws -> SavedWallpaper {
         guard url.pathExtension.lowercased() == "tendies" else { throw CollectionError.wrongType }
-        var wallpaper = SavedWallpaper(name: url.deletingPathExtension().lastPathComponent, states: [])
+        let parsed = try TendiesArchive.read(url)
+        var states: [String] = []
+        if parsed.lockPreview != nil { states.append("Lock") }
+        if parsed.homePreview != nil { states.append("Unlock") }
+        var wallpaper = SavedWallpaper(name: parsed.posters.first?.displayName ?? url.deletingPathExtension().lastPathComponent, states: states)
         wallpaper.packageName = "wallpaper.tendies"
-        try FileManager.default.createDirectory(at: wallpaper.folderURL, withIntermediateDirectories: true)
+        let fm = FileManager.default
+        try fm.createDirectory(at: wallpaper.folderURL, withIntermediateDirectories: true)
         do {
-            try FileManager.default.copyItem(at: url, to: wallpaper.folderURL.appendingPathComponent("wallpaper.tendies"))
-            try persist([wallpaper] + wallpapers)
-        } catch { try? FileManager.default.removeItem(at: wallpaper.folderURL); throw error }
+            try fm.copyItem(at: url, to: wallpaper.folderURL.appendingPathComponent("wallpaper.tendies"))
+            if let data = parsed.lockPreview { try data.write(to: wallpaper.imageURL("Lock"), options: .atomic) }
+            if let data = parsed.homePreview { try data.write(to: wallpaper.imageURL("Unlock"), options: .atomic) }
+        } catch { try? fm.removeItem(at: wallpaper.folderURL); throw error }
+        return wallpaper
+    }
+
+    func clearCatalog() throws {
+        let previous = wallpapers
+        try persist([])
+        var firstError: Error?
+        for wallpaper in previous {
+            do {
+                if FileManager.default.fileExists(atPath: wallpaper.folderURL.path) { try FileManager.default.removeItem(at: wallpaper.folderURL) }
+            } catch { if firstError == nil { firstError = error } }
+        }
+        if let firstError { throw firstError }
     }
 
     func delete(_ wallpaper: SavedWallpaper) throws {
