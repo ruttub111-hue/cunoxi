@@ -1,49 +1,68 @@
-name: TendiesStudio
+name: TendiesMaker
 options:
-  bundleIdPrefix: studio.local
+  bundleIdPrefix: com.tendiesmaker
   deploymentTarget:
     iOS: "17.0"
-settings:
-  base:
-    SWIFT_VERSION: "5.0"
-    DEVELOPMENT_TEAM: ""
-    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+  createIntermediateGroups: true
+configs:
+  Debug: debug
+  Release: release
 targets:
-  TendiesStudio:
+  TendiesMaker:
     type: application
     platform: iOS
+    deploymentTarget: "17.0"
     sources:
-      - path: Sources
+      - path: TendiesMaker
+        excludes:
+          - Resources/**
+          - TendiesMaker-Bridging-Header.h
+      - path: TendiesMaker/Resources/GhostReference.jpg
+        buildPhase: resources
+    dependencies:
+      - sdk: FileProvider.framework
+    info:
+      path: TendiesMaker/Info.plist
+      properties:
+        CFBundleDisplayName: Tendies Maker
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSPhotoLibraryUsageDescription: "РќСѓР¶РµРЅ РґРѕСЃС‚СѓРї Рє С„РѕС‚Рѕ, С‡С‚РѕР±С‹ РІС‹Р±СЂР°С‚СЊ РєР°СЂС‚РёРЅРєСѓ РґР»СЏ РѕР±РѕРµРІ РёР»Рё С‚РµРјСѓ СЌРєСЂР°РЅР° РєРѕРґ-РїР°СЂРѕР»СЏ."
+        NSPhotoLibraryAddUsageDescription: "РќСѓР¶РµРЅ РґРѕСЃС‚СѓРї, С‡С‚РѕР±С‹ СЃРѕС…СЂР°РЅРёС‚СЊ РіРѕС‚РѕРІС‹Рµ РѕР±РѕРё Tendies РІ РіР°Р»РµСЂРµСЋ."
+        NSMotionUsageDescription: "РќР°РєР»РѕРЅ Рё РІСЃС‚СЂСЏС…РёРІР°РЅРёРµ С‚РµР»РµС„РѕРЅР° РґРІРёРіР°СЋС‚ РїРёС‚РѕРјС†Р°."
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: studio.local.tendies
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Tendies Studio
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        CURRENT_PROJECT_VERSION: "2"
-        MARKETING_VERSION: "1.1"
+        PRODUCT_BUNDLE_IDENTIFIER: com.tendiesmaker.app
+        MARKETING_VERSION: "2.0.0"
+        CURRENT_PROJECT_VERSION: "6"
         TARGETED_DEVICE_FAMILY: "1"
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        CODE_SIGN_STYLE: Automatic
-  TendiesStudioExportTests:
+        SWIFT_VERSION: "5.0"
+        SWIFT_OBJC_BRIDGING_HEADER: TendiesMaker/TendiesMaker-Bridging-Header.h
+        CLANG_ENABLE_MODULES: "YES"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGNING_ALLOWED: "NO"
+        DEVELOPMENT_TEAM: ""
+  TendiesMakerTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [ExportTests]
+    deploymentTarget: "17.0"
+    sources:
+      - path: TendiesMakerTests
     dependencies:
-      - target: TendiesStudio
+      - target: TendiesMaker
     settings:
       base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tendiesmaker.tests
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: studio.local.tendies.exporttests
+        SWIFT_VERSION: "5.0"
+        CODE_SIGNING_ALLOWED: "NO"
 schemes:
-  TendiesStudio:
+  TendiesMaker:
     build:
       targets:
-        TendiesStudio: all
-    run:
-      config: Debug
+        TendiesMaker: all
     test:
-      config: Debug
       targets:
-        - TendiesStudioExportTests
-
+        - TendiesMakerTests

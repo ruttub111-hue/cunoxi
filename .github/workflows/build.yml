@@ -1,0 +1,77 @@
+name: Build TendiesMaker
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch: {}
+
+jobs:
+  build:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show available Xcode versions (для диагностики, если сборка упадёт)
+        run: ls /Applications | grep Xcode
+
+      - name: Show selected Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: |
+          xcodegen generate
+          python3 scripts/check-resources.py
+
+      - name: Build for Simulator (компиляция/проверка)
+        run: |
+          xcodebuild \
+            -project TendiesMaker.xcodeproj \
+            -scheme TendiesMaker \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug \
+            -derivedDataPath build/Simulator \
+            build
+
+      - name: Build unsigned .app for device (для сайдлоада, без сертификата)
+        run: |
+          xcodebuild \
+            -project TendiesMaker.xcodeproj \
+            -scheme TendiesMaker \
+            -configuration Release \
+            -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            ARCHS=arm64 \
+            -derivedDataPath build \
+            build
+
+      - name: Package unsigned .ipa
+        run: |
+          mkdir -p Payload
+          cp -R "build/Build/Products/Release-iphoneos/TendiesMaker.app" Payload/
+          zip -r TendiesMaker-unsigned.ipa Payload
+
+      - name: Run iOS regression checks
+        run: bash scripts/test-ios.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TendiesMaker-unsigned-ipa
+          path: TendiesMaker-unsigned.ipa
+
+      - name: Upload test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TendiesMaker-test-results
+          path: |
+            build/TestResults-*.xcresult
+            build/test-ios.log
+          if-no-files-found: ignore
