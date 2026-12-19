@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 import UIKit
 import Darwin
 
@@ -54,6 +54,12 @@ struct ReferenceHomeView: View {
                 NavigationStack { CustomDisplayView(onClose: { destination = nil }) }
             case .collections:
                 CollectionsView(title: "Каталог обоев", onClose: { destination = nil })
+            case .statusBar:
+                StatusBarDraftView(onClose: { destination = nil })
+            case .therminal:
+                TherminalDraftView(onClose: { destination = nil })
+            case .dynamicIsland:
+                DynamicIslandDraftView(onClose: { destination = nil })
             }
         }
     }
@@ -220,7 +226,7 @@ private enum ForgeTab: String, CaseIterable, Identifiable {
 
 // Add new modules here; both the searchable tools screen and routing use this registry.
 private enum ForgeFeature: String, CaseIterable, Identifiable {
-    case passcode, wallpaper, customDisplay, collections
+    case passcode, wallpaper, customDisplay, collections, statusBar, therminal, dynamicIsland
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -228,6 +234,9 @@ private enum ForgeFeature: String, CaseIterable, Identifiable {
         case .wallpaper: return "Обои .tendies"
         case .customDisplay: return "Custom Display"
         case .collections: return "Каталог обоев"
+        case .statusBar: return "Status Bar"
+        case .therminal: return "Therminal"
+        case .dynamicIsland: return "Dynamic Island"
         }
     }
     var subtitle: String {
@@ -236,6 +245,9 @@ private enum ForgeFeature: String, CaseIterable, Identifiable {
         case .wallpaper: return "Создание и импорт анимированных обоев"
         case .customDisplay: return "Своя ширина и высота экрана"
         case .collections: return "Сохранённые проекты и пакеты"
+        case .statusBar: return "Название оператора: текст, символы и эмоджи"
+        case .therminal: return "Встроенный терминал: команды и файлы"
+        case .dynamicIsland: return "Отключение Dynamic Island"
         }
     }
     var icon: String {
@@ -244,6 +256,9 @@ private enum ForgeFeature: String, CaseIterable, Identifiable {
         case .wallpaper: return "photo.on.rectangle.angled"
         case .customDisplay: return "iphone"
         case .collections: return "square.grid.2x2"
+        case .statusBar: return "antenna.radiowaves.left.and.right"
+        case .therminal: return "terminal"
+        case .dynamicIsland: return "capsule.portrait"
         }
     }
 }
@@ -266,4 +281,5 @@ struct ReferenceRow: View {
         }.padding(.vertical, 5).contentShape(Rectangle())
     }
 }
+
 

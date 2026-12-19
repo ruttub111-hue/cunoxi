@@ -64,6 +64,14 @@ NSDictionary *hd_open_posterboard(void);
 void hd_xpc_crash_service(const char *service_name);
 void hd_kill_process(const char *name, const char *signal);
 
+// Status Bar (port of Nugget's StatusBarOverrideData layout, GPL-3.0,
+// https://github.com/leminlimez/Nugget). Updates the binary
+// /private/var/mobile/Library/SpringBoard/statusBarOverrides file.
+// Passing nil text clears the primary carrier override and keeps all other
+// fields from `existing` (or zeros when `existing` is nil).
+NSData * _Nullable hd_statusbar_set_carrier(NSData * _Nullable existing, NSString * _Nullable text);
+NSString * _Nullable hd_statusbar_get_carrier(NSData * _Nullable existing);
+
 NS_ASSUME_NONNULL_END
 
 #endif

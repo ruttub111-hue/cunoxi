@@ -253,6 +253,11 @@ final class ResolutionManager {
         usleep(800_000)
     }
 
+    /// Перезапускает только SpringBoard (без сброса дисплейных служб).
+    static func restartSpringBoard(onLog: (String) -> Void = { _ in }) {
+        killProcess("SpringBoard", signal: "-9", onLog: onLog)
+    }
+
     // MARK: - CFPreferences
 
     @discardableResult

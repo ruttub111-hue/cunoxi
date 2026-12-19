@@ -38,6 +38,8 @@
 #import <notify.h>
 #import <mach/mach.h>
 #import <spawn.h>
+#include <stdbool.h>
+#include <string.h>
 
 extern int64_t sandbox_extension_consume(const char *token);
 extern int sandbox_extension_release(int64_t handle);
@@ -1859,3 +1861,140 @@ void hd_kill_process(const char *name, const char *signal) {
 }
 
 
+
+typedef struct {
+    bool itemIsEnabled[46];
+    char timeString[64];
+    char shortTimeString[64];
+    char dateString[256];
+    int GSMSignalStrengthRaw;
+    int secondaryGSMSignalStrengthRaw;
+    int GSMSignalStrengthBars;
+    int secondaryGSMSignalStrengthBars;
+    char serviceString[100];
+    char secondaryServiceString[100];
+    char serviceCrossfadeString[100];
+    char secondaryServiceCrossfadeString[100];
+    char serviceImages[2][100];
+    char operatorDirectory[1024];
+    unsigned int serviceContentType;
+    unsigned int secondaryServiceContentType;
+    unsigned int cellLowDataModeActive : 1;
+    unsigned int secondaryCellLowDataModeActive : 1;
+    int wifiSignalStrengthRaw;
+    int wifiSignalStrengthBars;
+    unsigned int wifiLowDataModeActive : 1;
+    unsigned int dataNetworkType;
+    unsigned int secondaryDataNetworkType;
+    int batteryCapacity;
+    unsigned int batteryState;
+    char batteryDetailString[150];
+    int bluetoothBatteryCapacity;
+    int thermalColor;
+    unsigned int thermalSunlightMode : 1;
+    unsigned int slowActivity : 1;
+    unsigned int syncActivity : 1;
+    char activityDisplayId[256];
+    unsigned int bluetoothConnected : 1;
+    unsigned int displayRawGSMSignal : 1;
+    unsigned int displayRawWifiSignal : 1;
+    unsigned int locationIconType : 1;
+    unsigned int voiceControlIconType : 2;
+    unsigned int quietModeInactive : 1;
+    unsigned int tetheringConnectionCount;
+    unsigned int batterySaverModeActive : 1;
+    unsigned int deviceIsRTL : 1;
+    unsigned int lock : 1;
+    char breadcrumbTitle[256];
+    char breadcrumbSecondaryTitle[256];
+    char personName[100];
+    unsigned int electronicTollCollectionAvailable : 1;
+    unsigned int radarAvailable : 1;
+    unsigned int wifiLinkWarning : 1;
+    unsigned int wifiSearching : 1;
+    double backgroundActivityDisplayStartDate;
+    unsigned int shouldShowEmergencyOnlyStatus : 1;
+    unsigned int secondaryCellularConfigured : 1;
+    char primaryServiceBadgeString[100];
+    char secondaryServiceBadgeString[100];
+    char quietModeImage[256];
+    char quietModeName[256];
+    unsigned int extra1 : 1;
+} HDStatusBarRawData;
+
+typedef struct {
+    bool overrideItemIsEnabled[46];
+    unsigned int overrideTimeString : 1;
+    unsigned int overrideDateString : 1;
+    unsigned int overrideGSMSignalStrengthRaw : 1;
+    unsigned int overrideSecondaryGSMSignalStrengthRaw : 1;
+    unsigned int overrideGSMSignalStrengthBars : 1;
+    unsigned int overrideSecondaryGSMSignalStrengthBars : 1;
+    unsigned int overrideServiceString : 1;
+    unsigned int overrideSecondaryServiceString : 1;
+    unsigned int overrideServiceImages : 2;
+    unsigned int overrideOperatorDirectory : 1;
+    unsigned int overrideServiceContentType : 1;
+    unsigned int overrideSecondaryServiceContentType : 1;
+    unsigned int overrideWifiSignalStrengthRaw : 1;
+    unsigned int overrideWifiSignalStrengthBars : 1;
+    unsigned int overrideDataNetworkType : 1;
+    unsigned int overrideSecondaryDataNetworkType : 1;
+    unsigned int disallowsCellularDataNetworkTypes : 1;
+    unsigned int overrideBatteryCapacity : 1;
+    unsigned int overrideBatteryState : 1;
+    unsigned int overrideBatteryDetailString : 1;
+    unsigned int overrideBluetoothBatteryCapacity : 1;
+    unsigned int overrideThermalColor : 1;
+    unsigned int overrideSlowActivity : 1;
+    unsigned int overrideActivityDisplayId : 1;
+    unsigned int overrideBluetoothConnected : 1;
+    unsigned int overrideBreadcrumb : 1;
+    unsigned int overrideLock;
+    unsigned int overrideDisplayRawGSMSignal : 1;
+    unsigned int overrideDisplayRawWifiSignal : 1;
+    unsigned int overridePersonName : 1;
+    unsigned int overrideWifiLinkWarning : 1;
+    unsigned int overrideSecondaryCellularConfigured : 1;
+    unsigned int overridePrimaryServiceBadgeString : 1;
+    unsigned int overrideSecondaryServiceBadgeString : 1;
+    unsigned int overrideQuietModeImage : 1;
+    unsigned int overrideQuietModeName : 1;
+    unsigned int overrideExtra1 : 1;
+    HDStatusBarRawData values;
+} HDStatusBarOverrideData;
+
+NSData * _Nullable hd_statusbar_set_carrier(NSData * _Nullable existing, NSString * _Nullable text) {
+    HDStatusBarOverrideData data;
+    memset(&data, 0, sizeof(data));
+    if (existing.length >= sizeof(data)) {
+        [existing getBytes:&data length:sizeof(data)];
+    } else if (existing.length > 0) {
+        [existing getBytes:&data length:existing.length];
+    }
+    if (text == nil) {
+        data.overrideServiceString = 0;
+        memset(data.values.serviceString, 0, sizeof(data.values.serviceString));
+        memset(data.values.serviceCrossfadeString, 0, sizeof(data.values.serviceCrossfadeString));
+    } else {
+        const char *utf8 = text.UTF8String ?: "";
+        size_t length = strlen(utf8);
+        if (length > 99) length = 99;
+        data.overrideServiceString = 1;
+        memset(data.values.serviceString, 0, sizeof(data.values.serviceString));
+        memset(data.values.serviceCrossfadeString, 0, sizeof(data.values.serviceCrossfadeString));
+        memcpy(data.values.serviceString, utf8, length);
+        memcpy(data.values.serviceCrossfadeString, utf8, length);
+    }
+    return [NSData dataWithBytes:&data length:sizeof(data)];
+}
+
+NSString * _Nullable hd_statusbar_get_carrier(NSData * _Nullable existing) {
+    if (existing.length < sizeof(HDStatusBarOverrideData)) return nil;
+    HDStatusBarOverrideData data;
+    memset(&data, 0, sizeof(data));
+    [existing getBytes:&data length:sizeof(data)];
+    if (data.overrideServiceString != 1) return nil;
+    data.values.serviceString[99] = 0;
+    return [NSString stringWithUTF8String:data.values.serviceString];
+}

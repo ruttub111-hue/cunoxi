@@ -1,3 +1,15 @@
+﻿# Current handoff: v15
+
+Status Bar Apply writes carrier text to /private/var/mobile/Library/SpringBoard/statusBarOverrides; Therminal Apply toggles SBSuppressDynamicIslandCompletely in com.apple.springboard.plist. Both restart SpringBoard via hotd0g. Build 16, version 2.3.0. See UPDATE-v15.md.
+
+---
+
+# Current handoff: v14
+
+Two presentation-only tools: Status Bar and Therminal. Apply buttons deliberately do nothing. Local draft settings only. All v13 system logic preserved. Build 15. See UPDATE-v14.md.
+
+---
+
 # Current handoff: v13
 
 Based on USER v12 source. Read UPDATE-v13.md first. New native menu + Custom Display visual layer. Runtime resolution model/system code and tests preserved. Only DisplayPreset.catalog sort changed in backend file to fix the reported XCTest. Build 14, version 2.2.0, bundle ID unchanged, display name PocketForge. Xcode/device validation pending.
@@ -130,3 +142,4 @@ TendiesMaker v5 (2.0.0, сборка 5) применяет пользовате�
    «Применить тему» → посмотреть лог → Настройки → Обои → выбрать «Tendies
    Maker» → проверить клавиши и обои → «Восстановить оригиналы».
 4. При проблеме на устройстве прислать версию/сборку iOS и лог из приложения.
+
