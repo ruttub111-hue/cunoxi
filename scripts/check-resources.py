@@ -38,3 +38,19 @@ for entry in entries:
 if project.exists():
     assert 'Devices' in project.read_text(encoding='utf-8'), 'Regenerate Xcode project: Devices folder missing'
 print(f'Device portrait resources verified: {len(entries)} real images')
+
+# Native home artwork must be included by the asset catalog.
+assets = root / 'TendiesMaker/Assets.xcassets'
+for folder, filename in [('AppIcon.appiconset', 'AppIcon.png'), ('ForgeBlue.imageset', 'ForgeBlue.png')]:
+    image = assets / folder / filename
+    specification = json.loads((assets / folder / 'Contents.json').read_text(encoding='utf-8'))
+    assert any(item.get('filename') == filename for item in specification['images']), filename
+    data = image.read_bytes()
+    assert data.startswith(b'\x89PNG\r\n\x1a\n'), filename
+    width, height = struct.unpack('>II', data[16:24])
+    assert min(width, height) >= 900, (filename, width, height)
+    if folder == 'AppIcon.appiconset':
+        assert (width, height) == (1024, 1024) and data[25] == 2, 'App icon must be opaque RGB 1024 square'
+if project.exists():
+    assert 'Assets.xcassets' in project.read_text(encoding='utf-8'), 'Asset catalog missing from generated project'
+print('AppIcon and ForgeBlue asset catalog entries verified')

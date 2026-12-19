@@ -49,7 +49,13 @@ struct DisplayPreset: Identifiable, Hashable {
         DisplayPreset(name: "iPhone 14 Plus", width: 1284, height: 2778),
         DisplayPreset(name: "iPhone 14 Pro Max / 15 Plus / 15 Pro Max / 16 Plus", width: 1290, height: 2796),
         DisplayPreset(name: "iPhone 16 Pro Max / 17 Pro Max", width: 1320, height: 2868)
-    ]
+    ].sorted { lhs, rhs in
+        let lhsPixels = lhs.width * lhs.height
+        let rhsPixels = rhs.width * rhs.height
+        if lhsPixels != rhsPixels { return lhsPixels < rhsPixels }
+        if lhs.width != rhs.width { return lhs.width < rhs.width }
+        return lhs.height < rhs.height
+    }
 }
 
 enum ResolutionManagerError: LocalizedError {

@@ -36,6 +36,7 @@ struct MenuBackgroundRequest: Hashable {
 }
 
 struct MenuBackground: View {
+    var neutralDefault = false
     @EnvironmentObject private var settings: AppSettings
     @State private var photo: UIImage?
     var body: some View {
@@ -48,7 +49,7 @@ struct MenuBackground: View {
                     Image(uiImage: photo).resizable().scaledToFill()
                         .frame(width: geo.size.width, height: geo.size.height).clipped()
                 } else {
-                    RadialGradient(colors: [settings.accent.opacity(0.12), .black],
+                    RadialGradient(colors: [neutralDefault ? Color(white: 0.09) : settings.accent.opacity(0.12), .black],
                         center: .topTrailing, startRadius: 0, endRadius: 620)
                 }
                 Color.black.opacity(settings.backgroundURL == nil ? 0 : 0.45)

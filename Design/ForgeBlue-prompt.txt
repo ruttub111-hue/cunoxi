@@ -1,0 +1,5 @@
+Built-in image_gen. Asset for native menu card, not an installed wallpaper preset.
+
+Use case: stylized-concept. Asset: one abstract premium blue wallpaper texture for an iPhone customization app preview card. Full bleed portrait image, no borders, no UI, no text, no icons, no phone. Flowing sculptural deep cobalt blue folded satin waves, softly layered luminous azure ridges, dark navy valleys, restrained elegant organic contours and cinematic soft studio light. High detail smooth gradients, clean contemporary original abstract artwork, rich blue as the only saturated hue. Composition works cropped into square or portrait UI cards, no central logo or focal object. This is the actual image asset, not an app mockup.
+
+Saved: TendiesMaker/Assets.xcassets/ForgeBlue.imageset/ForgeBlue.png

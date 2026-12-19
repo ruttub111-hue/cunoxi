@@ -1,3 +1,9 @@
+# Current handoff: v13
+
+Based on USER v12 source. Read UPDATE-v13.md first. New native menu + Custom Display visual layer. Runtime resolution model/system code and tests preserved. Only DisplayPreset.catalog sort changed in backend file to fix the reported XCTest. Build 14, version 2.2.0, bundle ID unchanged, display name PocketForge. Xcode/device validation pending.
+
+---
+
 # Current handoff: v12
 
 Custom Display now has the resolution editor (presets, manual width/height, aspect lock, apply/restore via hotd0g). Build 13, version 2.1.0. See UPDATE-v12.md. Native build/device validation pending; see the warning about black screen risk.

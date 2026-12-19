@@ -28,75 +28,222 @@ enum DeviceIdentity {
 
 struct ReferenceHomeView: View {
     @ObservedObject var projects: ProjectsStore
+    @EnvironmentObject private var settings: AppSettings
     @AppStorage("device.display.model") private var model = ""
     @AppStorage("device.photo.revision") private var portraitRevision = 0
-    @State private var destination: Destination?
-    enum Destination: String, Identifiable {
-        case wallpaper, passcode, settings, collections, customDisplay
-        var id: String { rawValue }
-    }
+    @State private var tab: ForgeTab = .home
+    @State private var destination: ForgeFeature?
+    @State private var query = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var displayed: String { model.isEmpty ? DeviceIdentity.detectedName : model }
+
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
-                    deviceCard
-                    PanelSection(title: "Код-пароль") {
-                        Button { destination = .passcode } label: {
-                            ReferenceRow(title: "Темы экрана пароля", subtitle: "Фото, кружки и свой стиль клавиш", icon: "circle.grid.3x3.fill", color: .cyan)
-                        }
-                    }
-                    TendiesCategoryCard { destination = .wallpaper }
-                    Button { destination = .customDisplay } label: {
-                        LiquidGlassCard { ReferenceRow(title: "Custom Display", subtitle: "", icon: "display", color: .indigo) }
-                    }
-                    Button { destination = .settings } label: {
-                        LiquidGlassCard { ReferenceRow(title: "Настройки", subtitle: "Оформление, импорт и питомцы", icon: "gearshape.fill", color: .gray) }
-                    }
-                    Text("Tendies Maker").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity)
-                }.padding(16).padding(.bottom, 24)
+        Group {
+            switch tab {
+            case .home: home
+            case .tools: tools
+            case .settings: SettingsView(store: projects)
             }
-            .background { MenuBackground() }
-            .toolbarBackground(.hidden, for: .navigationBar)
-            .navigationTitle("Tendies Maker")
-            .navigationBarTitleDisplayMode(.inline)
-            .fullScreenCover(item: $destination) { page in
-                VStack(spacing: 0) {
-                    if page != .passcode && page != .wallpaper {
-                        HStack {
-                            Button { destination = nil } label: { Label("Назад", systemImage: "chevron.left") }
-                            Spacer()
-                        }.padding(.horizontal, 20).padding(.vertical, 12).background(Color.black)
-                    }
-                    switch page {
-                    case .wallpaper: WallpapersHubView(projects: projects, onClose: { destination = nil })
-                    case .passcode: PasscodeView(onClose: { destination = nil })
-                    case .settings: SettingsView(store: projects)
-                    case .collections: CollectionsView()
-                    case .customDisplay: CustomDisplayView()
-                    }
-                }.presentationDragIndicator(.visible)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { dock }
+        .fullScreenCover(item: $destination) { feature in
+            switch feature {
+            case .wallpaper: WallpapersHubView(projects: projects, onClose: { destination = nil })
+            case .passcode: PasscodeView(onClose: { destination = nil })
+            case .customDisplay:
+                NavigationStack { CustomDisplayView(onClose: { destination = nil }) }
+            case .collections:
+                CollectionsView(title: "Каталог обоев", onClose: { destination = nil })
             }
         }
     }
-    private var deviceCard: some View {
-        LiquidGlassCard {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 18) {
-                    DevicePortrait(model: model.isEmpty ? DeviceIdentity.detectedName : model).frame(width: 112, height: 146)
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text(model.isEmpty ? DeviceIdentity.detectedName : model).font(.headline)
-                        Text("iOS \(UIDevice.current.systemVersion)").foregroundStyle(.secondary)
-                        Text("Цвет: \(DevicePortraitStore.finish(for: model.isEmpty ? DeviceIdentity.detectedName : model))").font(.subheadline).foregroundStyle(.secondary).id(portraitRevision)
-                        Text(model.isEmpty ? "\(DeviceIdentity.hardware) · устройство" : "Модель для оформления")
-                            .font(.caption2).foregroundStyle(.cyan).lineLimit(2)
+
+    private var home: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    NavigationLink { DeviceAppearanceView() } label: {
+                        ForgeDeviceHero(model: displayed)
+                    }.buttonStyle(ForgePressStyle()).id(portraitRevision)
+                    HStack(alignment: .center, spacing: 12) {
+                        ForgeMark().frame(width: 33, height: 32)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("PocketForge").font(.system(size: 29, weight: .bold, design: .rounded)).tracking(-0.9)
+                            Text("\(displayed) · iOS \(UIDevice.current.systemVersion)")
+                                .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                                .lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
-                }
-                Divider()
-                NavigationLink { DeviceAppearanceView() } label: {
-                    HStack { Text("Сменить цвет и модель").font(.subheadline.weight(.semibold)); Spacer(); Image(systemName: "chevron.right").foregroundStyle(.secondary) }
-                }.foregroundStyle(.white)
+                    HStack(spacing: 10) {
+                        shortcut(.passcode)
+                        shortcut(.wallpaper)
+                        shortcut(.customDisplay)
+                    }
+                    HStack(alignment: .top, spacing: 12) {
+                        Button { destination = .wallpaper } label: {
+                            ForgeWallpaperTile().frame(height: 190)
+                        }.buttonStyle(ForgePressStyle())
+                        Button { destination = .customDisplay } label: {
+                            VStack(alignment: .leading, spacing: 15) {
+                                Image(systemName: "iphone").font(.system(size: 28, weight: .light))
+                                Spacer(minLength: 5)
+                                Text("Custom\nDisplay").font(.system(size: 21, weight: .semibold)).tracking(-0.5)
+                                HStack {
+                                    Text("Разрешение").font(.system(size: 11)).foregroundStyle(.secondary)
+                                    Spacer(minLength: 0)
+                                    Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .semibold))
+                                }
+                            }.padding(18).frame(maxWidth: .infinity, minHeight: 190, maxHeight: 190, alignment: .leading)
+                                .forgeSurface()
+                        }.buttonStyle(ForgePressStyle())
+                    }
+                    Button {
+                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { tab = .tools }
+                    } label: {
+                        HStack {
+                            Text("Все инструменты").font(.system(size: 14, weight: .semibold))
+                            Spacer()
+                            Image(systemName: "arrow.right").font(.system(size: 14, weight: .medium))
+                        }.padding(.vertical, 10)
+                    }.buttonStyle(ForgePressStyle())
+                }.padding(.horizontal, 20).padding(.bottom, 16)
             }
+            .background { forgeBackground }
+            .toolbar(.hidden, for: .navigationBar)
+        }.tint(.white)
+    }
+
+    private var tools: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text("Инструменты").font(.system(size: 32, weight: .bold)).tracking(-1)
+                            Text("Твоё устройство. Твои настройки.").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        ForgeMark().frame(width: 30, height: 30)
+                    }
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                        TextField("Поиск", text: $query).autocorrectionDisabled()
+                        if !query.isEmpty {
+                            Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                                .accessibilityLabel("Очистить поиск")
+                        }
+                    }.padding(15).forgeSurface(radius: 18)
+                    LazyVStack(spacing: 12) {
+                        ForEach(filteredFeatures) { feature in
+                            Button { destination = feature } label: {
+                                HStack(spacing: 16) {
+                                    Image(systemName: feature.icon).font(.system(size: 21, weight: .regular)).frame(width: 34)
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text(feature.title).font(.system(size: 17, weight: .semibold))
+                                        Text(feature.subtitle).font(.system(size: 12)).foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 4)
+                                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                                }.padding(18).frame(maxWidth: .infinity, alignment: .leading).forgeSurface()
+                            }.buttonStyle(ForgePressStyle())
+                        }
+                        if filteredFeatures.isEmpty {
+                            ContentUnavailableView.search(text: query)
+                        }
+                    }
+                    NavigationLink { DeviceAppearanceView() } label: {
+                        HStack {
+                            Image(systemName: "iphone").frame(width: 34)
+                            Text("Цвет и модель iPhone").font(.subheadline.weight(.medium))
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption)
+                        }.padding(18).forgeSurface()
+                    }.buttonStyle(ForgePressStyle())
+                }.padding(20)
+            }.background { forgeBackground }.toolbar(.hidden, for: .navigationBar)
+        }.tint(.white)
+    }
+    private var filteredFeatures: [ForgeFeature] {
+        ForgeFeature.allCases.filter {
+            query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || ($0.title + " " + $0.subtitle).localizedCaseInsensitiveContains(query.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+    }
+    private var forgeBackground: some View {
+        MenuBackground(neutralDefault: true)
+    }
+    private func shortcut(_ feature: ForgeFeature) -> some View {
+        Button { destination = feature } label: {
+            VStack(spacing: 10) {
+                Image(systemName: feature.icon).font(.system(size: 22, weight: .regular))
+                Text(feature.title).font(.system(size: 11, weight: .medium)).multilineTextAlignment(.center).lineLimit(2)
+            }.padding(.horizontal, 6).frame(maxWidth: .infinity).frame(height: 88).forgeSurface(radius: 20)
+        }.buttonStyle(ForgePressStyle())
+    }
+    private var dock: some View {
+        HStack(spacing: 6) {
+            ForEach(ForgeTab.allCases) { item in
+                Button {
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { tab = item }
+                } label: {
+                    VStack(spacing: 6) {
+                        Image(systemName: item.icon).font(.system(size: 17, weight: .medium))
+                        Text(item.title).font(.system(size: 10, weight: .medium))
+                    }.frame(maxWidth: .infinity).padding(.vertical, 11)
+                        .foregroundStyle(tab == item ? .white : Color(white: 0.55))
+                        .background {
+                            if tab == item {
+                                Capsule().fill(Color.white.opacity(0.12)).matchedGeometryEffect(id: "dock", in: dockAnimation)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }.buttonStyle(.plain).accessibilityAddTraits(tab == item ? .isSelected : [])
+            }
+        }.padding(6).background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.1), lineWidth: 1))
+            .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 8)
+            .background(LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .top, endPoint: .bottom))
+    }
+    @Namespace private var dockAnimation
+}
+
+private enum ForgeTab: String, CaseIterable, Identifiable {
+    case home, tools, settings
+    var id: String { rawValue }
+    var title: String {
+        switch self { case .home: return "Главная"; case .tools: return "Инструменты"; case .settings: return "Настройки" }
+    }
+    var icon: String {
+        switch self { case .home: return "house.fill"; case .tools: return "square.grid.2x2"; case .settings: return "gearshape" }
+    }
+}
+
+// Add new modules here; both the searchable tools screen and routing use this registry.
+private enum ForgeFeature: String, CaseIterable, Identifiable {
+    case passcode, wallpaper, customDisplay, collections
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .passcode: return "Код-пароль"
+        case .wallpaper: return "Обои .tendies"
+        case .customDisplay: return "Custom Display"
+        case .collections: return "Каталог обоев"
+        }
+    }
+    var subtitle: String {
+        switch self {
+        case .passcode: return "Фото, клавиши и темы экрана пароля"
+        case .wallpaper: return "Создание и импорт анимированных обоев"
+        case .customDisplay: return "Своя ширина и высота экрана"
+        case .collections: return "Сохранённые проекты и пакеты"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .passcode: return "lock"
+        case .wallpaper: return "photo.on.rectangle.angled"
+        case .customDisplay: return "iphone"
+        case .collections: return "square.grid.2x2"
         }
     }
 }
