@@ -84,3 +84,19 @@ struct ForgeWallpaperTile: View {
         }
     }
 }
+
+
+struct CreatorBadge: View {
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "paperplane.fill").font(.system(size: 12, weight: .semibold))
+            Text("by tg @velykodnna").font(.system(size: 12, weight: .bold, design: .rounded)).lineLimit(1)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 13).padding(.vertical, 10)
+        .background(LinearGradient(colors: [Color(red: 0.02, green: 0.59, blue: 1), Color(red: 0.02, green: 0.43, blue: 0.93)], startPoint: .topLeading, endPoint: .bottomTrailing), in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.13), lineWidth: 1))
+        .shadow(color: .blue.opacity(0.22), radius: 12, y: 3)
+        .accessibilityLabel("by tg @velykodnna")
+    }
+}

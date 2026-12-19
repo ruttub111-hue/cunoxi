@@ -70,6 +70,9 @@ struct ReferenceHomeView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     NavigationLink { DeviceAppearanceView() } label: {
                         ForgeDeviceHero(model: displayed)
+                            .overlay(alignment: .topTrailing) {
+                                CreatorBadge().padding(12).allowsHitTesting(false)
+                            }
                     }.buttonStyle(ForgePressStyle()).id(portraitRevision)
                     HStack(alignment: .center, spacing: 12) {
                         ForgeMark().frame(width: 33, height: 32)

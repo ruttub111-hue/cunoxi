@@ -75,6 +75,7 @@ final class TherminalManager {
             lock.unlock()
             onLog("Терминал выключен, сессия завершена.")
         }
+        ResolutionManager.restartSpringBoard(onLog: onLog)
     }
 
     /// Выполняет одну строку команды и возвращает результат для консоли.
@@ -183,7 +184,7 @@ final class TherminalManager {
         case "respring":
             onLog("Перезапуск SpringBoard…")
             ResolutionManager.restartSpringBoard(onLog: onLog)
-            return TherminalCommandResult(output: "SpringBoard перезапускается…", exitCode: 0, closesTerminal: false)
+            return TherminalCommandResult(output: "Respring запрошен…", exitCode: 0, closesTerminal: false)
 
         case "exit", "logout":
             isEnabled = false

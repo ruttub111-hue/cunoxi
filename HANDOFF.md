@@ -1,3 +1,21 @@
+# Current handoff: v18
+
+Selected icon family 08 now implemented with native scalable Path/Canvas in ForgeActionIcon.swift and wired to ten wallpaper/passcode menu actions. Includes v17 blue creator badge. System behavior unchanged from v16. Build 20. Read UPDATE-v18.md. Native build/UI validation pending.
+
+---
+
+# Current handoff: v17
+
+Blue creator badge on home hero: by tg @velykodnna. Icon family exploration is preview-only, waiting for user selection. All system behavior and existing icons unchanged from v16. Build 19. Read UPDATE-v17.md.
+
+---
+
+# Current handoff: v16
+
+Based on user v15. Tool-only respring uses a retained UIWindow containing the existing unmodified RespringView. Therminal apply is connected too. No respring added to wallpaper/passcode/Editor; CustomDisplay path unchanged. Attempt bounded to 8 seconds; no verified-device success claim. Build 18; see UPDATE-v16.md. Native validation pending.
+
+---
+
 ﻿# Current handoff: v15
 
 Status Bar Apply writes carrier text to /private/var/mobile/Library/SpringBoard/statusBarOverrides; Therminal Apply toggles SBSuppressDynamicIslandCompletely in com.apple.springboard.plist. Both restart SpringBoard via hotd0g. Build 16, version 2.3.0. See UPDATE-v15.md.

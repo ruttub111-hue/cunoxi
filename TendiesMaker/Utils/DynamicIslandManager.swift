@@ -128,7 +128,7 @@ final class DynamicIslandManager {
             try saveManifest(manifest)
             onLog("Dynamic Island отключён. Перезапускаю SpringBoard…")
             ResolutionManager.restartSpringBoard(onLog: onLog)
-            return DynamicIslandApplyResult(suppressed: true, summary: "Dynamic Island отключён. SpringBoard перезапускается…")
+            return DynamicIslandApplyResult(suppressed: true, summary: "Dynamic Island отключён. Respring запрошен…")
         }
 
         var manifest = loadManifest()
@@ -166,7 +166,7 @@ final class DynamicIslandManager {
         try? saveManifest(manifest)
         onLog("Dynamic Island снова включён. Перезапускаю SpringBoard…")
         ResolutionManager.restartSpringBoard(onLog: onLog)
-        return DynamicIslandApplyResult(suppressed: false, summary: "Dynamic Island снова включён. SpringBoard перезапускается…")
+        return DynamicIslandApplyResult(suppressed: false, summary: "Dynamic Island снова включён. Respring запрошен…")
     }
 
     private func loadManifest() -> DynamicIslandManifest {

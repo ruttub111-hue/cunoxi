@@ -105,12 +105,12 @@ final class TherminalToolModel: ObservableObject {
             if enabled {
                 transcript = [Self.welcome]
                 statusLine = "Терминал включён"
-                summary = "Терминал включён. Введи команду ниже (help — список команд)."
+                summary = "Терминал включён. Respring запрошен; после него снова открой приложение."
             } else {
                 transcript = []
                 commandInput = ""
                 statusLine = "Терминал выключен"
-                summary = "Терминал выключен, сессия завершена."
+                summary = "Терминал выключен, сессия завершена. Respring запрошен."
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -427,6 +427,7 @@ private struct DraftToolScreen<Content: View>: View {
     let logLines: [String]
     let onApply: () -> Void
     let content: Content
+    @State private var respringMessage: String?
 
     init(
         title: String,
@@ -522,5 +523,11 @@ private struct DraftToolScreen<Content: View>: View {
                     }
                 }
         }.tint(.white)
+            .onReceive(NotificationCenter.default.publisher(for: .toolRespringUnconfirmed)) { notification in
+                respringMessage = notification.userInfo?["message"] as? String
+            }
+            .alert("Respring", isPresented: Binding(get: { respringMessage != nil }, set: { if !$0 { respringMessage = nil } })) {
+                Button("ОК") { respringMessage = nil }
+            } message: { Text(respringMessage ?? "") }
     }
 }

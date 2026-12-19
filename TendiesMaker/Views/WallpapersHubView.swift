@@ -9,7 +9,7 @@ struct TendiesCategoryCard: View {
                 .font(.headline.weight(.bold)).foregroundStyle(.secondary).padding(.leading, 5)
             Button(action: open) {
                 HStack(spacing: 13) {
-                    TendiesMenuIcon(symbol: "photo.stack.fill", color: Color(red: 0.78, green: 0.08, blue: 0.87))
+                    ForgeActionIcon(kind: .wallpaperCatalog)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Анимированные обои").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
                         Text("Импорт пакетов .tendies и сброс коллекций")
@@ -52,15 +52,15 @@ struct WallpapersHubView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Управление обоями").font(.system(size: 20, weight: .bold)).padding(.leading, 16)
                     VStack(spacing: 0) {
-                        menuRow("Каталог обоев", symbol: "square.grid.2x2.fill", color: .blue, chevron: true) { catalog = true }
+                        menuRow("Каталог обоев", glyph: .wallpaperCatalog, chevron: true) { catalog = true }
                         separator
-                        menuRow("Создать обои", symbol: "photo.badge.plus", color: Color(red: 0.78, green: 0.08, blue: 0.87), chevron: true) { created = projects.createProject() }
+                        menuRow("Создать обои", glyph: .createWallpaper, chevron: true) { created = projects.createProject() }
                         separator
-                        menuRow("Импорт .tendies", symbol: "square.and.arrow.down.fill", color: .indigo) { importing = true }
+                        menuRow("Импорт .tendies", glyph: .importWallpaper) { importing = true }
                         separator
-                        menuRow("Сбросить коллекции", symbol: "arrow.counterclockwise.circle.fill", color: .orange, tintText: .orange) { reset = true }
+                        menuRow("Сбросить коллекции", glyph: .resetCollections, tintText: .orange) { reset = true }
                         separator
-                        menuRow("Удалить все обои", symbol: "trash.fill", color: .red, tintText: .red) { delete = true }
+                        menuRow("Удалить все обои", glyph: .deleteWallpapers, tintText: .red) { delete = true }
                     }.padding(.horizontal, 16).padding(.vertical, 5)
                         .background(Color(white: 0.115), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
                         .disabled(busy)
@@ -94,10 +94,10 @@ struct WallpapersHubView: View {
         }
     }
     private var separator: some View { Divider().overlay(Color.white.opacity(0.04)).padding(.leading, 44) }
-    private func menuRow(_ title: String, symbol: String, color: Color, tintText: Color = .white, chevron: Bool = false, action: @escaping () -> Void) -> some View {
+    private func menuRow(_ title: String, glyph: ForgeActionKind, tintText: Color = .white, chevron: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                TendiesMenuIcon(symbol: symbol, color: color)
+                ForgeActionIcon(kind: glyph)
                 Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(tintText)
                 Spacer(minLength: 0)
                 if chevron { Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary) }

@@ -253,9 +253,11 @@ final class ResolutionManager {
         usleep(800_000)
     }
 
-    /// Перезапускает только SpringBoard (без сброса дисплейных служб).
+    /// Tool-only respring request. A sandboxed app cannot rely on killall being installed
+    /// or permitted; display resolution keeps its separate existing applyDisplayStack path.
     static func restartSpringBoard(onLog: (String) -> Void = { _ in }) {
-        killProcess("SpringBoard", signal: "-9", onLog: onLog)
+        onLog("Запрошен respring через окно приложения (без зависимости от killall).")
+        Task { @MainActor in ToolRespringService.shared.request() }
     }
 
     // MARK: - CFPreferences

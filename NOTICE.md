@@ -53,3 +53,6 @@ Native menu wording and arrangement follow the user-supplied reference screensho
 
 ## v13 menu artwork
 ForgeBlue.png was generated with built-in image_gen for the native menu wallpaper card. The prompt is preserved in Design/ForgeBlue-prompt.txt. Device photographs and icon-12 licensing/attribution are retained from user v12.
+
+## v16 respring window
+ToolRespringService uses the retained-window approach of RespringService in Swiss Knife (AGPL-3.0), https://github.com/werpon2k16/swiss-knife/blob/main/Swiss%20Knife/Core/System/Respring.swift . It hosts the existing unmodified RespringView and adds a bounded lifetime and scoped error reporting. Existing licenses are retained.

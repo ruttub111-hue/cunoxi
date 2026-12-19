@@ -141,7 +141,7 @@ final class StatusBarManager {
         try saveManifest(manifest)
         onLog("Записано название оператора «\(text)». Перезапускаю SpringBoard…")
         ResolutionManager.restartSpringBoard(onLog: onLog)
-        return StatusBarApplyResult(text: text, summary: "Название оператора «\(text)» применено. SpringBoard перезапускается…")
+        return StatusBarApplyResult(text: text, summary: "Название оператора «\(text)» применено. Respring запрошен…")
     }
 
     /// Выключает замену: возвращает сохранённый оригинальный statusBarOverrides
@@ -187,7 +187,7 @@ final class StatusBarManager {
         try? saveManifest(manifest)
         onLog("Оригинальный statusBarOverrides восстановлен. Перезапускаю SpringBoard…")
         ResolutionManager.restartSpringBoard(onLog: onLog)
-        return StatusBarApplyResult(text: nil, summary: "Оригинальное название оператора восстановлено. SpringBoard перезапускается…")
+        return StatusBarApplyResult(text: nil, summary: "Оригинальное название оператора восстановлено. Respring запрошен…")
     }
 
     private func loadManifest() -> StatusBarManifest {

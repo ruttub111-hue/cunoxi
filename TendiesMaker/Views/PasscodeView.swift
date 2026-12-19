@@ -93,17 +93,17 @@ struct PasscodeView: View {
     }
     private var catalogCard: some View {
         PanelSection(title: "Каталог и ресурсы") {
-            row("Каталог тем пароля", icon: "square.grid.2x2.fill", color: .blue) { showCatalog = true }
+            row("Каталог тем пароля", icon: "square.grid.2x2.fill", color: .blue, glyph: .passcodeCatalog) { showCatalog = true }
             Divider()
-            row("Импорт темы .passthm", icon: "square.and.arrow.down.fill", color: .indigo) { importing = true }
+            row("Импорт темы .passthm", icon: "square.and.arrow.down.fill", color: .indigo, glyph: .importPasscode) { importing = true }
             Divider()
-            row("Загрузить текущие из TelephonyUI", icon: "rectangle.portrait.and.arrow.right", color: .green) { Task { await loadCurrent() } }
+            row("Загрузить текущие из TelephonyUI", icon: "rectangle.portrait.and.arrow.right", color: .green, glyph: .loadPasscode) { Task { await loadCurrent() } }
             Divider()
-            row("Добавить изображение", icon: "photo.badge.plus.fill", color: .cyan) {
+            row("Добавить изображение", icon: "photo.badge.plus.fill", color: .cyan, glyph: .addPhoto) {
                 photoRequest = PhotoRequest(digit: studio.snapshot.mode == .circles ? studio.selected?.digit ?? "1" : nil)
             }
             Divider()
-            row(studio.snapshot.mode == .image ? "Перейти в режим кружков" : "Перейти в режим изображения", icon: "circle.grid.3x3.fill", color: .cyan) { studio.switchMode() }
+            row(studio.snapshot.mode == .image ? "Перейти в режим кружков" : "Перейти в режим изображения", icon: "circle.grid.3x3.fill", color: .cyan, glyph: .keypad) { studio.switchMode() }
         }.disabled(busy)
     }
     private var previewCard: some View {
@@ -200,10 +200,15 @@ struct PasscodeView: View {
             if !engine.logLines.isEmpty { DisclosureGroup("Подробности") { Text(engine.logLines.joined(separator: "\n")).font(.system(size: 10, design: .monospaced)).textSelection(.enabled) } }
         }
     }
-    private func row(_ title: String, icon: String, color: Color, action: @escaping () -> Void) -> some View {
+    private func row(_ title: String, icon: String, color: Color, glyph: ForgeActionKind? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: icon).foregroundStyle(.white).frame(width: 30, height: 32).background(color.gradient, in: RoundedRectangle(cornerRadius: 8))
+                if let glyph {
+                    ForgeActionIcon(kind: glyph)
+                } else {
+                    Image(systemName: icon).foregroundStyle(.white).frame(width: 34, height: 34)
+                        .background(Color(white: 0.1), in: RoundedRectangle(cornerRadius: 9))
+                }
                 Text(title).foregroundStyle(color == .orange ? .orange : .white).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
             }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 7).contentShape(Rectangle())
